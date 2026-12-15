@@ -5,8 +5,8 @@ coding agents can ask about structure, wiring and change impact without reading 
 scene files. Every answer says how sure it is: `confirmed`, `likely`, `guess`,
 `dynamic_suspect`, `unindexed` or `unresolved`.
 
-This release covers **P0 + P1**: the core store and CLI, and the Unity adapter (C#, scenes,
-prefabs, GUIDs). The full plan (P0-P6) is in [engine_intelligence_core.md](engine_intelligence_core.md);
+Engines: **Unity** (C#, scenes, prefabs, GUIDs), **Roblox** (Rojo projects, Luau, `.rbxlx`) and
+**Unreal** (C++ with UE macros, `.uproject`, binary assets through an editor export). The full plan (P0-P6) is in [engine_intelligence_core.md](engine_intelligence_core.md);
 the scope of this release is in [SPEC.md](SPEC.md).
 
 ## Install
@@ -54,6 +54,7 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic feedback --session ID --useful URI... [--failed]` / `--summary` | Label a session; `--summary` shows L3 promotion, retry and error-convergence rates |
 | `eic bench [--suite FILE] [--config A,B,C]` | A grep+read baseline vs B structure index vs C embeddings+learned weights |
 | `eic tune [--suite FILE] [--method grid\|logreg\|gbdt] [--apply]` | Fit per-intent weights; written only if no suite task regresses |
+| `eic inbox-serve [--port 7781]` | Localhost HTTP endpoint (`POST /delta`, `POST /errors`) for the Roblox Studio plugin |
 | `patch` | Planned (P6); exit code 5 |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
@@ -63,7 +64,7 @@ Common options: `--root`, `--json`, `--limit N` (default 20), `--no-update`, `--
 `--session ID`, `-v`.
 
 Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
-5 not implemented yet.
+5 not implemented yet, 6 rejected (a tuned weight set failed the regression gate; P6 patches).
 
 ## Output
 
@@ -159,6 +160,32 @@ It appends compile errors and runtime errors, exceptions, asserts and warnings t
 message and stack (numbers, addresses, GUIDs and line numbers masked), links each group to the
 method or file it points at, and stores it as a `kind=error` node, so `query`, L2 and the
 history signal see it. A changed `errors.jsonl` makes the index stale like a changed source file.
+
+Roblox: run `eic inbox-serve`; the Studio plugin `plugins/roblox/EicPlugin.server.luau` posts
+output errors to it. Unreal: errors are read from `Saved/Logs/<Project>.log` (Blueprint compile
+errors, `Error:` lines, "Accessed None" script warnings with their call stack, MSVC/clang
+errors); a `/Game/...` path in the text links the error to that asset.
+
+## Engines
+
+- **Roblox** (`*.project.json` or `*.rbxlx`): the Rojo tree and `$path` mounts give the instance
+  hierarchy (`roblox://place/game::ReplicatedStorage/Remotes/DamageEvent`); `*.meta.json`
+  properties and attributes belong to their script; Luau functions, `require` (IMPORTS) and
+  RemoteEvent/BindableEvent `:Connect` / `:Fire*` (BINDS_EVENT: a static path is `likely`, a
+  `WaitForChild("…")` string is `dynamic_suspect`). Adding or removing a file re-reads the tree.
+- **Unreal** (`*.uproject`): UE reflection macros are blanked (line numbers kept) before
+  tree-sitter-cpp; `UCLASS`/`USTRUCT` types, `UFUNCTION`s, `UPROPERTY` fields, delegates,
+  method definitions and calls, project `#include`s, and `TEXT("/Game/…")` asset paths
+  (REFS_ASSET, `dynamic_suspect`). `.uasset`/`.umap` are `unindexed` until the editor plugin
+  `plugins/unreal/EicExporter` (OnPackageSaved hook, `-run=EicExport` commandlet) exports
+  Blueprint graphs, AssetRegistry dependencies, CDO overrides and level actors.
+
+### Inbox
+
+Editor plugins write GraphDelta lines to `.eic/inbox/*.jsonl` (one unit per line, see
+SPEC_P2-P6.md). They are applied on the next update or query, after the project files (a node a
+file already defines is kept from the file), then moved to `inbox/done/` and replayed after a
+full rebuild. A record with `"deleted": true` removes its unit.
 
 ## Files created in the project
 

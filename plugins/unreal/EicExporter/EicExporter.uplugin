@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "EIC Exporter",
+	"Description": "Exports Blueprint graphs, AssetRegistry dependencies, CDO overrides and level actors to .eic/inbox for Engine Intelligence Core.",
+	"Category": "Editor",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "EicExporter",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "RobloxMin",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" },
+      "Remotes": {
+        "$className": "Folder",
+        "DamageEvent": { "$className": "RemoteEvent" },
+        "HealEvent": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": { "$path": "src/client" }
+      }
+    },
+    "Workspace": {
+      "$properties": { "Gravity": 150 },
+      "Arena": {
+        "$className": "Model",
+        "$attributes": { "MaxPlayers": 8 }
+      }
+    }
+  }
+}

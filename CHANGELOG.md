@@ -15,6 +15,11 @@
   `eic feedback [--summary]`, `eic bench` (A/B/C, approximate tokens), new `eic tune`
   (grid / logistic regression / GBDT, regression gate before `--apply`), optional `[learn]`
   extra, 22-task suite `tests/bench/unity_min.jsonl`.
+- P5: inbox ingestion (`.eic/inbox/*.jsonl`, replay from `done/`, files win over exports),
+  `eic inbox-serve`; Roblox adapter (Rojo tree, meta/model JSON, Luau via tree-sitter-luau,
+  `.rbxlx`, RemoteEvent wiring, Studio error mapping) and Studio plugin; Unreal adapter
+  (macro-aware tree-sitter-cpp, asset paths, binary assets unindexed until exported, Saved/Logs
+  errors) and the `EicExporter` editor plugin; `scene-map` lists any adapter's scene assets.
 
 ## 0.1.0 - 2026-12-15
 ### Added

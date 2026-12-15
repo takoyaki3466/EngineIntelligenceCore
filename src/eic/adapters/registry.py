@@ -6,10 +6,12 @@ from pathlib import Path
 
 from eic.adapters.base import EngineAdapter, EngineInfo
 from eic.adapters.dummy import DummyAdapter
+from eic.adapters.roblox.adapter import RobloxAdapter
 from eic.adapters.unity.adapter import UnityAdapter
+from eic.adapters.unreal.adapter import UnrealAdapter
 
-ADAPTERS: list[type[EngineAdapter]] = [UnityAdapter, DummyAdapter]
-# Engines a user chooses from at `eic init` (roblox and unreal arrive in P5).
+ADAPTERS: list[type[EngineAdapter]] = [UnityAdapter, RobloxAdapter, UnrealAdapter, DummyAdapter]
+# Engines a user chooses from at `eic init`.
 ENGINES = ("unity", "roblox", "unreal")
 
 

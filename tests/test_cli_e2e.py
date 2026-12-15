@@ -199,8 +199,9 @@ def test_init_engine_choice(unity_project: Path) -> None:
     cfg = json.loads((unity_project / ".eic" / "config.json").read_text(encoding="utf-8"))
     assert cfg["engine"] == "unity"
     assert eic(unity_project, "init", ".", "--engine", "godot").returncode == 2
-    # roblox and unreal are chosen at init but arrive in P5
-    assert eic(unity_project, "init", ".", "--engine", "roblox").returncode == 5
+    # an explicit choice wins over detection (with a warning)
+    r = eic(unity_project, "init", ".", "--engine", "roblox")
+    assert r.returncode == 0 and "using roblox as chosen" in r.stderr
     cfg["engine"] = "unreal"
     (unity_project / ".eic" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
     r = eic(unity_project, "status")

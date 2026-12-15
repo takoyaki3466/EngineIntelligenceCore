@@ -1,0 +1,7 @@
+{
+  "className": "Configuration",
+  "attributes": { "StartHealth": 100 },
+  "children": [
+    { "name": "Difficulty", "className": "StringValue", "properties": { "Value": "Normal" } }
+  ]
+}

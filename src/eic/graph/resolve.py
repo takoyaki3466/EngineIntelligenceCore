@@ -21,7 +21,14 @@ METHOD_APIS = {
     "StopCoroutine",
 }
 TYPE_APIS = {"GetComponent", "AddComponent", "GetComponentInChildren", "GetComponentInParent"}
-OBJECT_APIS = {"Find", "FindWithTag", "FindGameObjectWithTag", "FindGameObjectsWithTag"}
+OBJECT_APIS = {
+    "Find",
+    "FindWithTag",
+    "FindGameObjectWithTag",
+    "FindGameObjectsWithTag",
+    "WaitForChild",  # Roblox
+    "FindFirstChild",
+}
 
 
 @dataclass
@@ -50,6 +57,7 @@ class _Index:
     file_classes: dict[str, list[tuple[str, int]]]
     methods: dict[str, list[tuple[int, str]]]
     scene_names: dict[str, list[int]]
+    game_paths: dict[str, list[int]] = field(default_factory=dict)
 
 
 def _build_index(conn: sqlite3.Connection) -> _Index:
@@ -62,6 +70,8 @@ def _build_index(conn: sqlite3.Connection) -> _Index:
         ix.id_uri[nid] = uri
         a: dict[str, Any] = json.loads(r["attrs_json"])
         kind = r["kind"]
+        if kind == "asset" and a.get("game_path"):  # Unreal: /Game/Maps/Arena
+            ix.game_paths.setdefault(str(a["game_path"]), []).append(nid)
         if kind == "asset" and a.get("guid"):
             ix.guid_asset[str(a["guid"])] = (nid, str(r["source_path"]))
         elif kind == "symbol":
@@ -72,7 +82,7 @@ def _build_index(conn: sqlite3.Connection) -> _Index:
                 ix.file_classes[str(r["source_path"])].append((str(r["name"]), nid))
             elif sk == "method":
                 ix.methods[r["name"]].append((nid, str(a.get("owner", ""))))
-        elif kind == "scene_node":
+        elif kind in ("scene_node", "signal"):
             ix.scene_names[r["name"]].append(nid)
     return ix
 
@@ -156,6 +166,14 @@ def _resolve_target(ix: _Index, t: dict[str, Any], hint: str, ext: Externals) ->
         if name in ext.types:
             return [], "unresolved", {"external": True}
         return [], "unresolved", {}
+    if "game_path" in t:
+        gp = str(t["game_path"])
+        ids = list(ix.game_paths.get(gp, []))
+        if ids:
+            return ids, hint or "likely", {}
+        if gp.startswith(("/Script/", "/Engine/")):
+            return [], "unresolved", {"external": True, "external_name": gp}
+        return [], "unresolved", {"note": "asset not in project"}
     if "dynamic" in t:
         name, api = t["dynamic"], t.get("api", "")
         if api in TYPE_APIS:
@@ -186,9 +204,12 @@ def _resolve_call(ix: _Index, t: dict[str, Any], ext: Externals) -> Result:
             if found:
                 return found, "likely", {}
         return [], "unresolved", {"external": True}
-    cands = [mid for mid, _ in ix.methods.get(name, [])]
+    named = ix.methods.get(name, [])
+    cands = [mid for mid, _ in named]
     if cands:
-        return cands, _by_count(cands), {}
+        # one owner (a C++ declaration and its definition, partial classes) is one method
+        owners = {owner for _, owner in named}
+        return cands, "likely" if len(owners) == 1 else _by_count(cands), {}
     return [], "unresolved", {"external": True}
 
 

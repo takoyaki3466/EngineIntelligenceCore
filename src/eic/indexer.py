@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from eic import errors as err
+from eic import inbox
 from eic.adapters import registry
 from eic.adapters.base import ChangeSet, EngineAdapter, EngineInfo, GraphDelta
 from eic.config import eic_dir, load_config, write_default_files
@@ -139,7 +140,8 @@ def run_update(
     since = {} if full else store.file_states()
     cs = adapter.scan_changes(since, full=full)
     res = UpdateResult(changed_units=cs.changed, removed_units=list(cs.removed))
-    if cs.is_empty() and not full and not errors_stale(store, adapter):
+    pending = inbox.pending_files(adapter.root)
+    if cs.is_empty() and not full and not pending and not errors_stale(store, adapter):
         with store.conn:
             store.save_file_states(cs.state)
         res.semantic = refresh_search(store, adapter.root, [], no_embed, res)
@@ -153,17 +155,23 @@ def run_update(
         if full:
             store.clear_graph()
         stats = store.apply_delta(delta, adapter.engine)
+        # plugin exports: after the files (files win), replayed whole after a rebuild
+        ib = inbox.ingest(store, adapter.root, adapter.engine, replay=full or not since)
         e_stats = ingest_errors(store, adapter)
         resolve_all(store.conn, adapter.externals())
         if units is not None:
-            units = sorted(set(units) | {err.ERRORS_UNIT})
+            touched = {inbox.unit_key(u) for u in ib.units} | set(ib.units)
+            units = sorted(set(units) | touched | {err.ERRORS_UNIT})
         res.fts_rebuilt = fts.refresh(store.conn, adapter.root, units, before).rebuilt
         store.save_file_states(cs.state)
         store.set_meta("last_update", now_iso())
+    inbox.finish(adapter.root, ib)
     res.stats = stats.as_dict()
-    for key, value in e_stats.as_dict().items():
-        if key != "units":
-            res.stats[key] += value
+    for extra in (e_stats, ib.stats):
+        for key, value in extra.as_dict().items():
+            if key != "units":
+                res.stats[key] += value
+    res.stats["inbox_units"] = len(ib.units)
     res.semantic = refresh_search(store, adapter.root, [], no_embed, res, after_update=True)
     res.seconds = time.perf_counter() - t0
     log.info(
@@ -262,7 +270,8 @@ def ensure_fresh(
     """Update before a query unless ``no_update``; return INDEX info."""
     cs = check_fresh(store, adapter)
     status = "fresh"
-    if not cs.is_empty() or store.rebuilt or errors_stale(store, adapter):
+    stale = not cs.is_empty() or bool(inbox.pending_files(adapter.root))
+    if stale or store.rebuilt or errors_stale(store, adapter):
         if no_update:
             status = "stale"
         else:

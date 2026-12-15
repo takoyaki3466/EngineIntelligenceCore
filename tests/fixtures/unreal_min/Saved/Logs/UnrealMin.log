@@ -1,0 +1,10 @@
+Log file open, 12/15/26 10:00:00
+[2026.12.15-10.00.01:000][  0]LogInit: Display: Engine is initialized.
+[2026.12.15-10.00.05:120][ 42]LogScript: Warning: Script Msg: Accessed None trying to read property HealthComp
+[2026.12.15-10.00.05:120][ 42]LogScript: Warning: Script call stack:
+	/Game/Blueprints/BP_Explosion.BP_Explosion_C.ExecuteUbergraph_BP_Explosion
+[2026.12.15-10.00.06:000][ 43]LogBlueprint: Error: [Compiler] In use pin  Damage  no longer exists on node  Take Hit . Please refresh node or break links to remove pin. from Source: /Game/Blueprints/BP_Explosion.BP_Explosion
+[2026.12.15-10.00.07:000][ 44]LogScript: Warning: Script Msg: Accessed None trying to read property HealthComp
+[2026.12.15-10.00.07:000][ 44]LogScript: Warning: Script call stack:
+	/Game/Blueprints/BP_Explosion.BP_Explosion_C.ExecuteUbergraph_BP_Explosion
+D:\Projects\UnrealMin\Source\UnrealMin\Private\MyCharacter.cpp(25): error C2039: 'Heal2': is not a member of 'UHealthComponent'

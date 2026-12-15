@@ -123,6 +123,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--suite", help="JSONL task suite (default: .eic/bench.jsonl)")
     p.add_argument("--method", default="grid", help="grid | logreg | gbdt (default grid)")
     p.add_argument("--apply", action="store_true", help="write the weights if they pass")
+    p = subs.add_parser(
+        "inbox-serve", parents=[c], help="localhost HTTP endpoint for editor plugins"
+    )
+    p.add_argument("--port", type=int, default=7781, help="port on 127.0.0.1 (default 7781)")
     p = subs.add_parser("patch", parents=[c], help="(P6) structured patch")
     p.add_argument("patch_file", nargs="?")
     p.add_argument("--dry-run", action="store_true")
@@ -758,6 +762,30 @@ def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
     return 0
 
 
+def cmd_inbox_serve(args: argparse.Namespace, root: Path, store: Store) -> int:
+    from eic import inbox_server
+
+    if not 0 < args.port < 65536:
+        raise EicError(EXIT_ARGS, f"--port must be 1..65535, got {args.port}")
+    try:
+        server = inbox_server.make_server(root, args.port)
+    except OSError as e:
+        raise EicError(EXIT_ARGS, f"cannot listen on 127.0.0.1:{args.port}: {e}") from e
+    print(
+        f"eic inbox-serve: http://127.0.0.1:{args.port} -> {root / '.eic' / 'inbox'} "
+        "(POST /delta, POST /errors; Ctrl+C to stop)",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "update": cmd_update,
     "status": cmd_status,
@@ -771,6 +799,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "feedback": cmd_feedback,
     "bench": cmd_bench,
     "tune": cmd_tune,
+    "inbox-serve": cmd_inbox_serve,
 }
 
 

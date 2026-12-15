@@ -32,6 +32,8 @@ def test_prompt_retries_until_valid(unity_project: Path, tty: list[str]) -> None
     assert not tty
 
 
-def test_prompt_choice_not_yet_supported(unity_project: Path, tty: list[str]) -> None:
+def test_prompt_choice_overrides_detection(unity_project: Path, tty: list[str]) -> None:
     tty.append("unreal")
-    assert cli.main(["init", str(unity_project)]) == 5
+    assert cli.main(["init", str(unity_project)]) == 0
+    cfg = json.loads((unity_project / ".eic" / "config.json").read_text(encoding="utf-8"))
+    assert cfg["engine"] == "unreal"

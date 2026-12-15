@@ -146,13 +146,15 @@ def is_external(e: Row) -> bool:
 
 # --- scene-map ------------------------------------------------------------------------
 def scene_assets(conn: sqlite3.Connection, scene: str | None) -> list[Row]:
-    """Scene (and, when named, prefab) asset nodes."""
+    """Scene asset nodes: Unity scenes (and, when named, prefabs), or any asset an adapter
+    marks with ``scene: true`` (a Rojo project, an ``.rbxlx`` place, an Unreal map)."""
     rows = conn.execute(
         "SELECT * FROM nodes WHERE kind='asset' AND "
-        "json_extract(attrs_json, '$.ext') IN ('.unity', '.prefab') ORDER BY source_path"
+        "(json_extract(attrs_json, '$.ext') IN ('.unity', '.prefab') "
+        "OR json_extract(attrs_json, '$.scene')) ORDER BY source_path"
     ).fetchall()
     if not scene:
-        return [r for r in rows if attrs(r).get("ext") == ".unity"]
+        return [r for r in rows if attrs(r).get("ext") != ".prefab"]
     s = scene.replace("\\", "/")
     out = [
         r
@@ -178,7 +180,7 @@ def scene_map(conn: sqlite3.Connection, scene: str | None, depth: int) -> list[F
         while stack:
             nid, d = stack.pop()
             r = node_by_id(conn, nid)
-            if r is None or r["kind"] != "scene_node":
+            if r is None or r["kind"] not in ("scene_node", "signal"):
                 continue
             findings.append(_scene_finding(conn, r, a["source_path"]))
             if depth <= 0 or d < depth:
@@ -202,8 +204,11 @@ def _scene_finding(conn: sqlite3.Connection, r: Row, scene_path: str) -> Finding
         else:
             shown.append(c["name"])
     extra: dict[str, str] = {}
-    comps = ", ".join(shown) if shown else "-"
-    extra["components"] = comps + (f" (+{folded} folded)" if folded else "")
+    if a.get("class_name"):
+        extra["class"] = str(a["class_name"])
+    if shown or folded or not a.get("class_name"):
+        comps = ", ".join(shown) if shown else "-"
+        extra["components"] = comps + (f" (+{folded} folded)" if folded else "")
     if a.get("prefab_instance"):
         extra["prefab"] = "instance"
     f = Finding(
