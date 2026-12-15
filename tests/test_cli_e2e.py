@@ -21,6 +21,7 @@ def eic(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cwd=cwd,
         env=env,
         capture_output=True,
+        stdin=subprocess.DEVNULL,
         text=True,
         encoding="utf-8",
     )
@@ -190,3 +191,22 @@ def test_query_semantic_off(indexed: Path) -> None:
     intent = con.execute("SELECT intent FROM query_logs WHERE session_id='q1'").fetchone()[0]
     con.close()
     assert intent == "locate"
+
+
+def test_init_engine_choice(unity_project: Path) -> None:
+    r = eic(unity_project, "init", ".", "--engine", "unity")
+    assert r.returncode == 0, r.stderr
+    cfg = json.loads((unity_project / ".eic" / "config.json").read_text(encoding="utf-8"))
+    assert cfg["engine"] == "unity"
+    assert eic(unity_project, "init", ".", "--engine", "godot").returncode == 2
+    # roblox and unreal are chosen at init but arrive in P5
+    assert eic(unity_project, "init", ".", "--engine", "roblox").returncode == 5
+    cfg["engine"] = "unreal"
+    (unity_project / ".eic" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    r = eic(unity_project, "status")
+    assert r.returncode == 2 and "eic init --engine unreal" in r.stderr
+
+
+def test_init_without_engine_needs_detection(tmp_path: Path) -> None:
+    r = eic(tmp_path, "init", ".")
+    assert r.returncode == 4 and "--engine" in r.stderr

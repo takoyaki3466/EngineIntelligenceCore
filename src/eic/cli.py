@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from eic import __version__
+from eic.adapters import registry
 from eic.adapters.base import OutsideRootError
 from eic.config import ConfigError, load_config
 from eic.graph import query as q
@@ -80,8 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
     subs = parser.add_subparsers(dest="command", metavar="COMMAND")
     c = _common(True)
 
-    p = subs.add_parser("init", parents=[c], help="detect the engine and build the index")
+    p = subs.add_parser("init", parents=[c], help="choose the engine and build the index")
     p.add_argument("path", nargs="?", default=".", help="project root (default: .)")
+    p.add_argument(
+        "--engine",
+        choices=registry.ENGINES,
+        help="unity|roblox|unreal (default: ask; the detected engine is the suggestion)",
+    )
     p = subs.add_parser("update", parents=[c], help="incremental update")
     p.add_argument("--full", action="store_true", help="rebuild everything")
     subs.add_parser("status", parents=[c], help="index freshness and counts")
@@ -180,7 +186,8 @@ def _ids_for(store: Store, findings: list[Finding]) -> list[int]:
 def cmd_init(args: argparse.Namespace) -> int:
     root = Path(_opt(args, "root") or args.path).resolve()
     setup_logging(None, _opt(args, "verbose", False))
-    info, res = init_project(root)
+    engine = args.engine or _ask_engine(root)
+    info, res = init_project(root, engine)
     setup_logging(root, _opt(args, "verbose", False))
     get_logger().info("init %s engine=%s version=%s", root, info.engine, info.version)
     report = Report(f"init {root}", "scan+extract+resolve")
@@ -198,6 +205,28 @@ def cmd_init(args: argparse.Namespace) -> int:
     report.next.append("eic status / eic scene-map / eic wiring <Class>")
     _emit(report.render(_opt(args, "json", False)))
     return 0
+
+
+def _ask_engine(root: Path) -> str | None:
+    """Ask which engine to index when run in a terminal; None (= detected) otherwise."""
+    if not sys.stdin.isatty():
+        return None
+    found = registry.detect(root) if root.is_dir() else None
+    guess = found[1].engine if found else ""
+    if guess and guess not in registry.ENGINES:
+        return None  # test-only adapters are not offered
+    choices = "/".join(registry.ENGINES)
+    prompt = f"engine [{choices}]" + (f" (detected: {guess}, Enter to accept)" if guess else "")
+    while True:
+        try:
+            answer = input(prompt + ": ").strip().lower()
+        except EOFError:
+            return guess or None
+        if not answer and guess:
+            return guess
+        if answer in registry.ENGINES:
+            return answer
+        print(f"choose one of {choices}", file=sys.stderr)
 
 
 def _index_info(store: Store, status: str) -> dict[str, Any]:

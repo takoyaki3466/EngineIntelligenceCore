@@ -6,6 +6,8 @@
   automatically), semantic unit texts, incremental FTS refresh, opt-in embeddings (Ollama
   `qwen3-embedding:0.6b` by default, fake backend for tests) with vector reuse by content hash
   and a query-vector cache, intent router, `eic query` (E/L/D/G/H signals, L0-L2).
+- `eic init --engine unity|roblox|unreal`; without it a terminal asks (detected engine as the
+  default). The choice is stored in `.eic/config.json` and checked on every command.
 
 ## 0.1.0 - 2026-12-15
 ### Added

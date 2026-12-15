@@ -41,7 +41,7 @@ Before each query EIC checks file timestamps and updates the index if something 
 
 | Command | What it does |
 |---|---|
-| `eic init [path]` | Detect the engine, create `.eic/`, build the index |
+| `eic init [path] [--engine unity\|roblox\|unreal]` | Choose the engine (asked in a terminal, the detected one is the default), create `.eic/`, build the index; the choice is saved as `engine` in `config.json` |
 | `eic update [--full]` | Incremental update (`--full` rebuilds) |
 | `eic status` | Freshness, node and edge counts, unresolved / unindexed counts |
 | `eic scene-map [scene] [--depth N]` | Hierarchy skeleton; Transform and default-only components are folded |

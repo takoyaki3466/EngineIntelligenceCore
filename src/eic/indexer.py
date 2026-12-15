@@ -63,25 +63,58 @@ def open_store(root: Path) -> Store:
 
 
 def make_adapter(store: Store, root: Path) -> EngineAdapter:
-    """Instantiate the adapter recorded in the index."""
+    """Instantiate the adapter chosen at ``init`` (``config.json`` ``engine``, else the index)."""
     engine = store.get_meta("engine") or ""
+    chosen = str(load_config(root).get("engine") or engine)
+    if chosen != engine:
+        raise EicError(
+            EXIT_ARGS,
+            f"config.json engine is {chosen!r} but the index was built for {engine!r} "
+            f"(run `eic init --engine {chosen}` to rebuild)",
+        )
     cls = registry.adapter_for(engine)
     if cls is None:
         raise EicError(EXIT_INTERNAL, f"unknown engine in index: {engine!r}")
     return cls(root)
 
 
-def init_project(root: Path) -> tuple[EngineInfo, UpdateResult]:
-    """Detect the engine, create ``.eic/`` and build the first index."""
+def choose_engine(root: Path, engine: str | None) -> tuple[type[EngineAdapter], EngineInfo]:
+    """The adapter for ``engine`` (as chosen at init) or, when None, the detected one."""
+    detected = registry.detect(root)
+    if engine is None:
+        if detected is None:
+            raise EicError(
+                EXIT_NOT_FOUND,
+                f"no supported engine project found at {root} "
+                f"(choose one with --engine {'|'.join(registry.ENGINES)})",
+            )
+        return detected
+    if engine not in registry.ENGINES and registry.adapter_for(engine) is None:
+        raise EicError(EXIT_ARGS, f"unknown engine {engine!r}")
+    cls = registry.adapter_for(engine)
+    if cls is None:
+        raise EicError(EXIT_NOT_IMPL, f"engine {engine!r} is not supported yet (planned for P5)")
+    info = cls.detect(root)
+    if info is None:
+        get_logger().warning("%s does not look like a %s project; indexing anyway", root, engine)
+        info = EngineInfo(engine, "unknown", root)
+    if detected is not None and detected[1].engine != engine:
+        get_logger().warning("detected %s, using %s as chosen", detected[1].engine, engine)
+    return cls, info
+
+
+def init_project(root: Path, engine: str | None = None) -> tuple[EngineInfo, UpdateResult]:
+    """Create ``.eic/`` for the chosen (or detected) engine and build the first index."""
     root = root.resolve()
     if not root.is_dir():
         raise EicError(EXIT_NOT_FOUND, f"not a folder: {root}")
-    found = registry.detect(root)
-    if found is None:
-        raise EicError(EXIT_NOT_FOUND, f"no supported engine project found at {root}")
-    cls, info = found
-    write_default_files(root)
-    store = Store(index_path(root))
+    cls, info = choose_engine(root, engine)
+    write_default_files(root, info.engine)
+    db = index_path(root)
+    if db.exists():  # re-init (possibly another engine): start from an empty index
+        for suffix in ("", "-wal", "-shm"):
+            Path(str(db) + suffix).unlink(missing_ok=True)
+    store = Store(db)
     try:
         with store.conn:
             store.set_meta("engine", info.engine)

@@ -78,12 +78,16 @@ def weights_for(cfg: dict[str, Any], intent: str) -> dict[str, float]:
     return {k: float(src.get(k, default[k])) for k in SIGNALS}
 
 
-def write_default_files(root: Path) -> None:
-    """Create ``.eic/`` with config.json, inbox/, logs/ and .gitignore (keeps existing config)."""
+def write_default_files(root: Path, engine: str = "") -> None:
+    """Create ``.eic/`` with config.json, inbox/, logs/ and .gitignore. An existing config is
+    kept except for ``engine``, which records the engine chosen at init."""
     d = eic_dir(root)
     (d / "inbox").mkdir(parents=True, exist_ok=True)
     (d / "logs").mkdir(parents=True, exist_ok=True)
     cfg = d / "config.json"
-    if not cfg.exists():
-        cfg.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + "\n", encoding="utf-8")
+    data = load_config(root) if cfg.exists() else copy.deepcopy(DEFAULT_CONFIG)
+    if engine:
+        data = {"engine": engine, **{k: v for k, v in data.items() if k != "engine"}}
+    if engine or not cfg.exists():
+        cfg.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (d / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
