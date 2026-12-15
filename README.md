@@ -1,5 +1,7 @@
 # Engine Intelligence Core (EIC)
 
+## [日本語版READMEはこちらをクリック](README_ja.md)
+
 A command-line tool that indexes a game-engine project into one SQLite graph so that AI
 coding agents can ask about structure, wiring and change impact without reading whole
 scene files. Every answer says how sure it is: `confirmed`, `likely`, `guess`,
@@ -37,6 +39,39 @@ eic read PlayerController.ApplyDamage
 Before each query EIC checks file timestamps and updates the index if something changed
 (`--no-update` skips this and reports `status: stale`).
 
+## Use from AI agents (skills)
+
+EIC ships four skills for Claude Code, Codex CLI and Gemini CLI in [skills/](skills/).
+
+**Install with an agent.** Unpack or clone this repository, then give your agent the folder and
+[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md), for example:
+
+> Install the tool in `C:\tools\engine_intelligence_core` following its INSTALL_FOR_AGENTS.md.
+
+The agent checks Python, runs `pip install -e`, copies the skills into its own skill folder
+(`~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/skills/` or a Gemini custom command) and adds
+one line about EIC to the AGENTS.md of its working folder. Use `git clone` (not a zip) if you
+want `/update_Engine` to work.
+
+| Skill | What it does |
+|---|---|
+| `/init_EngineCore` | In a game project: detect the engine (or ask), `eic init`, and add a line to the project's AGENTS.md (`eic agents-md`) so agents ask EIC before reading scenes |
+| `/update_Engine` | `eic self-update --check`; if the `pyproject.toml` version on GitHub is newer, `git pull --ff-only` and `pip install -e` |
+| `/remap_EngineCore` | Show, confirm, then `eic remap --yes`: delete the index, query logs, feedback, caches, replayed inbox, patch backups and tuned weights, and rebuild with the saved engine |
+| `/reset_EngineCore` | Show, confirm, then `eic reset --yes`: delete `.eic/` and the EIC line in AGENTS.md |
+
+**Manual install.** `pip install -e .`, then copy each `skills/<name>/` folder into your agent's
+skill folder (for Claude Code: `%USERPROFILE%\.claude\skills\`).
+
+A typical session in a game project:
+
+```text
+/init_EngineCore                 # once per project
+eic query "who calls ApplyDamage" --json
+eic impact --git                 # before committing
+/remap_EngineCore                # if the index or the tuned weights went wrong
+```
+
 ## Commands
 
 | Command | What it does |
@@ -56,6 +91,10 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic tune [--suite FILE] [--method grid\|logreg\|gbdt] [--apply]` | Fit per-intent weights; written only if no suite task regresses |
 | `eic inbox-serve [--port 7781]` | Localhost HTTP endpoint (`POST /delta`, `POST /errors`) for the Roblox Studio plugin |
 | `eic patch <file\|json> [--dry-run\|--apply]` | Structured patch by node URI: diff, impact and lock hash (default dry run), or apply with backup, verification and rollback |
+| `eic agents-md [path] [--remove]` | Add (or remove) the EIC line, marked `<!-- eic -->`, in the folder's AGENTS.md (created if missing) |
+| `eic remap [--yes]` | List, or with `--yes` delete, the index, logs, caches, `inbox/done/`, `backups/` and tuned weights, then rebuild with the saved engine (engine, `exclude`, embedding settings, `bench.jsonl` and pending inbox files are kept) |
+| `eic reset [--yes]` | List, or with `--yes` delete, `.eic/` and the EIC line of AGENTS.md |
+| `eic self-update [--check]` | Compare the `pyproject.toml` version of this git clone with its upstream; if newer, `git pull --ff-only` and `pip install -e` (refuses with uncommitted changes) |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -214,7 +253,8 @@ index, and rolls back (exit 6) if the target disappeared or unresolved reference
 
 `<project>/.eic/`: `index.db`, `config.json` (exclude patterns, embedding and weight
 settings), `inbox/`, `logs/eic.log`, `cache/` (query vectors), `backups/` (patch snapshots), and a
-`.gitignore`. EIC changes project files only through `eic patch --apply`.
+`.gitignore`. EIC changes project files only through `eic patch --apply`, and the AGENTS.md
+line only through `eic agents-md` and `eic reset`.
 
 ## Development
 

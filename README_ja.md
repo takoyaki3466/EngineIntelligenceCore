@@ -31,6 +31,38 @@ eic read PlayerController.ApplyDamage
 
 EIC は各クエリの実行前にファイルのタイムスタンプを確認し、変更があればインデックスを更新します（`--no-update` を指定すると更新をスキップし、`status: stale` を報告します）。
 
+## AI エージェントから使う（スキル）
+
+Claude Code・Codex CLI・Gemini CLI 用のスキルを4つ、[skills/](skills/) に同梱しています。
+
+**エージェントに導入させる。** このリポジトリを展開（または clone）し、そのフォルダと
+[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md) をエージェントに渡します。例：
+
+> `C:\tools\engine_intelligence_core` のツールを、同梱の INSTALL_FOR_AGENTS.md に従って導入して。
+
+エージェントは Python を確かめて `pip install -e` を実行し、スキルを自分のスキル置き場
+（`~/.claude/skills/`・`~/.codex/skills/`・`~/.gemini/skills/`、または Gemini のカスタムコマンド）にコピーして、
+作業フォルダの AGENTS.md に EIC の1行を足します。`/update_Engine` を使うなら zip ではなく `git clone` で取得してください。
+
+| スキル | 内容 |
+|---|---|
+| `/init_EngineCore` | ゲームプロジェクトで、エンジンを判定（判らなければ質問）して `eic init` し、プロジェクトの AGENTS.md に1行足す（`eic agents-md`）。以後エージェントはシーンを読む前に EIC に問い合わせる |
+| `/update_Engine` | `eic self-update --check` で GitHub の `pyproject.toml` の版と比べ、新しければ `git pull --ff-only` と `pip install -e` |
+| `/remap_EngineCore` | 消す対象を見せて確認してから `eic remap --yes`。索引・クエリログ・フィードバック・キャッシュ・取り込み済み inbox・パッチのバックアップ・学習した重みを消し、保存済みのエンジンで再構築 |
+| `/reset_EngineCore` | 消す対象を見せて確認してから `eic reset --yes`。`.eic/` と AGENTS.md の EIC 行を消す |
+
+**手で導入する。** `pip install -e .` のあと、`skills/<名前>/` フォルダをエージェントのスキル置き場
+（Claude Code なら `%USERPROFILE%\.claude\skills\`）にコピーします。
+
+ゲームプロジェクトでの使い方の例：
+
+```text
+/init_EngineCore                 # プロジェクトごとに1回
+eic query "ApplyDamage を呼んでいる所" --json
+eic impact --git                 # コミット前に影響範囲を確認
+/remap_EngineCore                # 索引や学習した重みがおかしくなったとき
+```
+
 ## コマンド
 
 | コマンド | 説明 |
@@ -50,6 +82,10 @@ EIC は各クエリの実行前にファイルのタイムスタンプを確認�
 | `eic tune [--suite FILE] [--method grid\|logreg\|gbdt] [--apply]` | インテントごとの重みを最適化します。スイートのどのタスクもリグレッションしない場合のみ書き込まれます |
 | `eic inbox-serve [--port 7781]` | Roblox Studio プラグイン向けの localhost HTTP エンドポイント（`POST /delta`、`POST /errors`）を起動します |
 | `eic patch <file\|json> [--dry-run\|--apply]` | ノード URI 指定の構造化パッチ：差分・影響範囲・ロックハッシュの確認（デフォルトはドライラン）、またはバックアップ・検証・ロールバック付きでの適用を行います |
+| `eic agents-md [path] [--remove]` | フォルダの AGENTS.md に EIC の1行（目印 `<!-- eic -->`）を足します（`--remove` で外す。無ければ作成） |
+| `eic remap [--yes]` | 索引・ログ・キャッシュ・`inbox/done/`・`backups/`・学習した重みを表示し、`--yes` で消して保存済みのエンジンで再構築します（エンジン・`exclude`・埋め込み設定・`bench.jsonl`・未適用の inbox は残す） |
+| `eic reset [--yes]` | `.eic/` と AGENTS.md の EIC 行を表示し、`--yes` で消します |
+| `eic self-update [--check]` | この git clone の `pyproject.toml` の版を上流と比べ、新しければ `git pull --ff-only` と `pip install -e` を行います（未コミットの変更があれば拒否） |
 
 `<target>` には、URI、プロジェクト相対パス、修飾名（`PlayerController.ApplyDamage`）、階層パス（`Canvas/HUD/HealthBar`）、または単なる名前を指定できます。
 
@@ -146,7 +182,7 @@ Roblox: `eic inbox-serve` を実行すると、Studio プラグイン `plugins/r
 
 ## プロジェクト内に作成されるファイル
 
-`<project>/.eic/`: `index.db`、`config.json`（除外パターン、埋め込みおよび重みの設定）、`inbox/`、`logs/eic.log`、`cache/`（クエリベクトル）、`backups/`（パッチのスナップショット）、および `.gitignore`。EIC がプロジェクトファイル自体を変更するのは `eic patch --apply` を実行した場合のみです。
+`<project>/.eic/`: `index.db`、`config.json`（除外パターン、埋め込みおよび重みの設定）、`inbox/`、`logs/eic.log`、`cache/`（クエリベクトル）、`backups/`（パッチのスナップショット）、および `.gitignore`。EIC がプロジェクトファイル自体を変更するのは `eic patch --apply` を実行した場合のみです。AGENTS.md の EIC 行を変えるのは `eic agents-md` と `eic reset` だけです。
 
 ## 開発
 

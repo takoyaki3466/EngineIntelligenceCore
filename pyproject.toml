@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "engine-intelligence-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "Index game-engine projects (Unity first) into a SQLite graph for AI coding agents."
 readme = "README.md"
 license = "MIT"
