@@ -1,0 +1,500 @@
+"""``eic`` command line: argparse, common options and exit codes.
+
+Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
+5 command not implemented yet.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from eic import __version__
+from eic.adapters.base import OutsideRootError
+from eic.config import ConfigError, load_config
+from eic.graph import query as q
+from eic.indexer import (
+    EXIT_ARGS,
+    EXIT_INTERNAL,
+    EXIT_NO_INDEX,
+    EXIT_NOT_FOUND,
+    EXIT_NOT_IMPL,
+    EicError,
+    ensure_fresh,
+    find_root,
+    init_project,
+    make_adapter,
+    open_store,
+    run_update,
+)
+from eic.logs import close_logging, get_logger, setup_logging
+from eic.output import Finding, Report, truncate
+from eic.store.db import Store, now_iso
+
+NOT_IMPLEMENTED = {
+    "query": "P2-P3",
+    "errors": "P3",
+    "feedback": "P4",
+    "bench": "P4",
+    "patch": "P6",
+}
+
+
+def _common(sub: bool) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(add_help=False)
+    d = argparse.SUPPRESS if sub else None
+    p.add_argument("--root", default=d, help="project root (default: search upward from cwd)")
+    p.add_argument("--json", action="store_true", default=d or False, help="JSON output")
+    p.add_argument("--limit", type=int, default=d, help="max findings (default 20)")
+    p.add_argument(
+        "--no-update",
+        action="store_true",
+        default=d or False,
+        help="skip the freshness check before a query",
+    )
+    p.add_argument(
+        "--no-embed",
+        action="store_true",
+        default=d or False,
+        help="disable semantic search (always off until P2)",
+    )
+    p.add_argument("--session", default=d, help="session id for query logs")
+    p.add_argument("-v", "--verbose", action="store_true", default=d or False)
+    return p
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The full argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="eic",
+        parents=[_common(False)],
+        description="Engine Intelligence Core: index a game project into a SQLite graph.",
+    )
+    parser.add_argument("--version", action="version", version=f"eic {__version__}")
+    subs = parser.add_subparsers(dest="command", metavar="COMMAND")
+    c = _common(True)
+
+    p = subs.add_parser("init", parents=[c], help="detect the engine and build the index")
+    p.add_argument("path", nargs="?", default=".", help="project root (default: .)")
+    p = subs.add_parser("update", parents=[c], help="incremental update")
+    p.add_argument("--full", action="store_true", help="rebuild everything")
+    subs.add_parser("status", parents=[c], help="index freshness and counts")
+    p = subs.add_parser("scene-map", parents=[c], help="scene hierarchy skeleton")
+    p.add_argument("scene", nargs="?", help="scene path or name (default: all scenes)")
+    p.add_argument("--depth", type=int, default=0, help="max hierarchy depth (0 = all)")
+    p = subs.add_parser("inspect", parents=[c], help="node details, overrides, components")
+    p.add_argument("target", help="URI, path, qualname or name")
+    p = subs.add_parser("wiring", parents=[c], help="code <-> scene/UI/event wiring")
+    p.add_argument("target", help="URI, path, qualname or name")
+    p = subs.add_parser("impact", parents=[c], help="reverse dependencies of targets")
+    p.add_argument("targets", nargs="*", help="URIs, paths, qualnames or names")
+    p.add_argument("--git", action="store_true", help="use files changed since HEAD")
+    p.add_argument("--depth", type=int, default=3, help="max dependency hops (0 = no limit)")
+    p = subs.add_parser("read", parents=[c], help="L3 source excerpt")
+    p.add_argument("target", help="URI or project-relative path")
+    p.add_argument("--lines", help="A:B (1-based, inclusive)")
+
+    p = subs.add_parser("query", parents=[c], help="(P2) adaptive search")
+    p.add_argument("text", nargs="*")
+    p.add_argument("--intent")
+    p.add_argument("--level")
+    p = subs.add_parser("errors", parents=[c], help="(P3) deduplicated errors")
+    p.add_argument("--dedup", action="store_true")
+    p = subs.add_parser("feedback", parents=[c], help="(P4) explicit feedback")
+    p.add_argument("--useful", nargs="*")
+    p.add_argument("--failed", action="store_true")
+    p = subs.add_parser("bench", parents=[c], help="(P4) A/B/C benchmark")
+    p.add_argument("--suite")
+    p = subs.add_parser("patch", parents=[c], help="(P6) structured patch")
+    p.add_argument("patch_file", nargs="?")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--apply", action="store_true")
+    return parser
+
+
+def _opt(args: argparse.Namespace, name: str, default: Any = None) -> Any:
+    value = getattr(args, name, None)
+    return default if value is None else value
+
+
+def _root(args: argparse.Namespace) -> Path:
+    given = _opt(args, "root")
+    if given:
+        root = Path(given).resolve()
+        if not (root / ".eic" / "index.db").is_file():
+            raise EicError(EXIT_NO_INDEX, f"no index under {root} (run `eic init` first)")
+        return root
+    found = find_root(Path.cwd())
+    if found is None:
+        raise EicError(EXIT_NO_INDEX, "no .eic/index.db here or above (run `eic init` first)")
+    return found
+
+
+def _emit(text: str) -> None:
+    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+    sys.stdout.flush()
+
+
+def _log_query(
+    store: Store, args: argparse.Namespace, route: str, ids: list[int], opened: list[int], t0: float
+) -> None:
+    with store.conn:
+        store.conn.execute(
+            "INSERT INTO query_logs(session_id, intent, route_used, returned_ids_json, "
+            "l3_opened_ids_json, retried, latency_ms, feedback_json, created_at) "
+            "VALUES(?,?,?,?,?,0,?,'{}',?)",
+            (
+                _opt(args, "session", "") or "",
+                args.command,
+                route,
+                json.dumps(ids),
+                json.dumps(opened),
+                round((time.perf_counter() - t0) * 1000, 2),
+                now_iso(),
+            ),
+        )
+
+
+def _ids_for(store: Store, findings: list[Finding]) -> list[int]:
+    out: list[int] = []
+    for f in findings:
+        r = store.conn.execute("SELECT id FROM nodes WHERE uri=?", (f.uri,)).fetchone()
+        if r is not None:
+            out.append(int(r[0]))
+    return out
+
+
+# --- commands ---------------------------------------------------------------------------
+def cmd_init(args: argparse.Namespace) -> int:
+    root = Path(_opt(args, "root") or args.path).resolve()
+    setup_logging(None, _opt(args, "verbose", False))
+    info, res = init_project(root)
+    setup_logging(root, _opt(args, "verbose", False))
+    get_logger().info("init %s engine=%s version=%s", root, info.engine, info.version)
+    report = Report(f"init {root}", "scan+extract+resolve")
+    report.summary = [
+        f"engine: {info.engine} {info.version}",
+        f"units: {len(res.changed_units)}",
+        f"stats: {json.dumps(res.stats)}",
+        f"seconds: {res.seconds:.2f}",
+    ]
+    store = open_store(root)
+    try:
+        report.index = _index_info(store, "fresh")
+    finally:
+        store.close()
+    report.next.append("eic status / eic scene-map / eic wiring <Class>")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _index_info(store: Store, status: str) -> dict[str, Any]:
+    c = store.counts()
+    return {
+        "status": status,
+        "unresolved_refs": c["unresolved_refs"],
+        "unindexed_files": c["unindexed_files"],
+    }
+
+
+def cmd_update(args: argparse.Namespace, root: Path, store: Store) -> int:
+    res = run_update(store, make_adapter(store, root), full=args.full)
+    report = Report("update --full" if args.full else "update", "scan+extract+resolve")
+    report.summary = [
+        f"changed_units: {len(res.changed_units)}",
+        f"removed_units: {len(res.removed_units)}",
+        f"stats: {json.dumps(res.stats)}",
+        f"seconds: {res.seconds:.2f}",
+    ]
+    report.findings = [Finding("changed", u, u) for u in res.changed_units[:50]]
+    report.findings += [Finding("removed", u, u) for u in res.removed_units[:50]]
+    report.index = _index_info(store, "fresh")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace, root: Path, store: Store) -> int:
+    adapter = make_adapter(store, root)
+    from eic.indexer import check_fresh
+
+    cs = check_fresh(store, adapter)
+    c = store.counts()
+    cfg = load_config(root)
+    report = Report("status", "meta")
+    report.summary = [
+        f"root: {root}",
+        f"engine: {store.get_meta('engine')} {store.get_meta('engine_version')}",
+        f"last_update: {store.get_meta('last_update')}",
+        f"nodes: {json.dumps(c['nodes'], sort_keys=True)}",
+        f"edges: {json.dumps(c['edges'], sort_keys=True)}",
+        f"props: {c['props']}",
+        "embedding: " + ("enabled" if cfg["embedding"].get("enabled") else "disabled"),
+    ]
+    if not cs.is_empty():
+        report.next.append(
+            f"{len(cs.added)} added, {len(cs.modified)} modified, {len(cs.removed)} removed "
+            "units since last update (run `eic update`)"
+        )
+    report.index = _index_info(store, "fresh" if cs.is_empty() else "stale")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _query(
+    args: argparse.Namespace,
+    root: Path,
+    store: Store,
+    body: Callable[[Report], tuple[list[Finding], list[int]]],
+    task: str,
+    route: str,
+) -> int:
+    t0 = time.perf_counter()
+    index = ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
+    report = Report(task, route)
+    findings, opened = body(report)
+    report.findings = truncate(findings, _limit(args, root), report)
+    ids = _ids_for(store, report.findings)
+    report.index = index
+    _log_query(store, args, route, ids, opened, t0)
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _limit(args: argparse.Namespace, root: Path) -> int:
+    value = _opt(args, "limit", load_config(root).get("limit", 20))
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise EicError(EXIT_ARGS, f"limit must be a non-negative integer (0 = all), got {value!r}")
+    return int(value)
+
+
+def _one(store: Store, target: str) -> list[Any]:
+    rows = q.find_nodes(store.conn, target)
+    if not rows:
+        raise EicError(EXIT_NOT_FOUND, f"no node matches {target!r}")
+    return rows
+
+
+def cmd_scene_map(args: argparse.Namespace, root: Path, store: Store) -> int:
+    def body(report: Report) -> tuple[list[Finding], list[int]]:
+        try:
+            return q.scene_map(store.conn, args.scene, args.depth), []
+        except q.NotFound as e:
+            raise EicError(EXIT_NOT_FOUND, str(e)) from e
+
+    task = f"scene-map {args.scene or '(all scenes)'}" + (
+        f" --depth {args.depth}" if args.depth else ""
+    )
+    return _query(args, root, store, body, task, "graph:CONTAINS")
+
+
+def cmd_inspect(args: argparse.Namespace, root: Path, store: Store) -> int:
+    def body(report: Report) -> tuple[list[Finding], list[int]]:
+        rows = _one(store, args.target)
+        if len(rows) > 1:
+            report.next.append(
+                f"{len(rows)} nodes match; showing the first. Others: "
+                + ", ".join(r["uri"] for r in rows[1:6])
+            )
+        return q.inspect_node(store.conn, rows[0]), []
+
+    return _query(args, root, store, body, f"inspect {args.target}", "exact+props+graph")
+
+
+def cmd_wiring(args: argparse.Namespace, root: Path, store: Store) -> int:
+    def body(report: Report) -> tuple[list[Finding], list[int]]:
+        rows = _one(store, args.target)
+        findings, hidden = q.wiring(store.conn, rows)
+        if hidden:
+            report.next.append(f"{hidden} calls into engine/runtime APIs hidden (external)")
+        if len(rows) > 1:
+            report.next.append(f"{len(rows)} nodes matched {args.target!r}")
+        return findings, []
+
+    return _query(args, root, store, body, f"wiring {args.target}", "exact+graph")
+
+
+def _git_changed(root: Path) -> list[str]:
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout.strip()
+        out = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "-c",
+                "core.quotepath=off",
+                "diff",
+                "--name-only",
+                "-z",
+                "HEAD",
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise EicError(EXIT_NOT_FOUND, f"git diff failed under {root}: {e}") from e
+    top_p = Path(top).resolve()
+    paths: list[str] = []
+    for line in out.split("\0"):
+        if not line.strip():
+            continue
+        full = (top_p / line.strip()).resolve()
+        if full.is_relative_to(root.resolve()):
+            rel = full.relative_to(root.resolve()).as_posix()
+            paths.append(rel[:-5] if rel.endswith(".meta") else rel)
+    return sorted(set(paths))
+
+
+def cmd_impact(args: argparse.Namespace, root: Path, store: Store) -> int:
+    if not args.targets and not args.git:
+        raise EicError(EXIT_ARGS, "impact needs targets or --git")
+
+    def body(report: Report) -> tuple[list[Finding], list[int]]:
+        targets = list(args.targets)
+        if args.git:
+            changed = _git_changed(root)
+            if not changed:
+                report.next.append("git diff HEAD shows no changed files under the root")
+            targets += changed
+        seeds: list[Any] = []
+        missing: list[str] = []
+        for t in targets:
+            rows = q.find_nodes(store.conn, t)
+            if rows and rows[0]["kind"] == "asset":
+                rows = store.conn.execute(
+                    "SELECT * FROM nodes WHERE source_path=?", (rows[0]["source_path"],)
+                ).fetchall()
+            if rows:
+                seeds += rows
+            else:
+                missing.append(t)
+        if missing:
+            report.next.append("not in the index: " + ", ".join(missing[:10]))
+        if not seeds and not args.git:
+            raise EicError(EXIT_NOT_FOUND, "no node matches " + ", ".join(targets))
+        return q.impact(store.conn, seeds, args.depth), []
+
+    task = " ".join(["impact", *args.targets] + (["--git"] if args.git else []))
+    return _query(args, root, store, body, task, "graph:reverse")
+
+
+def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
+    t0 = time.perf_counter()
+    ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
+    rows = q.find_nodes(store.conn, args.target)
+    rng: tuple[int, int] | None = None
+    if args.lines:
+        try:
+            a, _, b = args.lines.partition(":")
+            rng = (int(a), int(b) if b else int(a))
+            if rng[0] < 1 or rng[1] < rng[0]:
+                raise ValueError(args.lines)
+        except ValueError as e:
+            raise EicError(EXIT_ARGS, f"--lines must be A:B, got {args.lines!r}") from e
+    opened: list[int] = []
+    if rows:
+        r = rows[0]
+        rel = r["source_path"]
+        opened = [int(r["id"])]
+        if rng is None and r["line_start"]:
+            rng = (int(r["line_start"]), int(r["line_end"]))
+    else:
+        rel = args.target.replace("\\", "/")
+    try:
+        ex = make_adapter(store, root).read_l3(
+            f"{store.get_meta('engine')}://file/{rel}", rng or (1, 200)
+        )
+    except OutsideRootError as e:
+        raise EicError(EXIT_ARGS, str(e)) from e
+    except FileNotFoundError as e:
+        raise EicError(EXIT_NOT_FOUND, f"no node or file matches {args.target!r}") from e
+    _log_query(store, args, "l3", opened, opened, t0)
+    if _opt(args, "json", False):
+        _emit(
+            json.dumps(
+                {
+                    "task": f"read {args.target}",
+                    "path": ex.path,
+                    "line_start": ex.line_start,
+                    "line_end": ex.line_end,
+                    "text": ex.text,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        _emit(
+            f"TASK: read {args.target}\nSOURCE: {ex.path}:{ex.line_start}-{ex.line_end}\n"
+            f"----\n{ex.text}"
+        )
+    return 0
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
+    "update": cmd_update,
+    "status": cmd_status,
+    "scene-map": cmd_scene_map,
+    "inspect": cmd_inspect,
+    "wiring": cmd_wiring,
+    "impact": cmd_impact,
+    "read": cmd_read,
+}
+
+
+def run(argv: list[str] | None = None) -> int:
+    """Parse ``argv`` and run a command; returns the exit code."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return EXIT_ARGS
+    if args.command in NOT_IMPLEMENTED:
+        print(
+            f"eic: `{args.command}` is not implemented yet (planned for "
+            f"{NOT_IMPLEMENTED[args.command]})",
+            file=sys.stderr,
+        )
+        return EXIT_NOT_IMPL
+    if args.command == "init":
+        return cmd_init(args)
+    root = _root(args)
+    setup_logging(root, _opt(args, "verbose", False))
+    store = open_store(root)
+    try:
+        return COMMANDS[args.command](args, root, store)
+    finally:
+        store.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point with exit-code mapping."""
+    try:
+        return run(argv)
+    except EicError as e:
+        print(f"eic: {e}", file=sys.stderr)
+        return e.code
+    except ConfigError as e:
+        print(f"eic: config error: {e}", file=sys.stderr)
+        return EXIT_ARGS
+    except Exception as e:  # noqa: BLE001 - last-resort handler
+        get_logger().exception("internal error")
+        print(f"eic: internal error: {e}", file=sys.stderr)
+        return EXIT_INTERNAL
+    finally:
+        close_logging()
+
+
+__all__ = ["main", "run", "build_parser"]

@@ -1,0 +1,133 @@
+# Engine Intelligence Core (EIC)
+
+A command-line tool that indexes a game-engine project into one SQLite graph so that AI
+coding agents can ask about structure, wiring and change impact without reading whole
+scene files. Every answer says how sure it is: `confirmed`, `likely`, `guess`,
+`dynamic_suspect`, `unindexed` or `unresolved`.
+
+This release covers **P0 + P1**: the core store and CLI, and the Unity adapter (C#, scenes,
+prefabs, GUIDs). The full plan (P0-P6) is in [engine_intelligence_core.md](engine_intelligence_core.md);
+the scope of this release is in [SPEC.md](SPEC.md).
+
+## Install
+
+Requires Python 3.12+.
+
+```powershell
+pip install -e ".[dev]"
+eic --help
+```
+
+`python -m eic` works the same way.
+
+## Quick start (Unity)
+
+```powershell
+cd C:\path\to\MyUnityProject      # has Assets/ and ProjectSettings/ProjectVersion.txt
+eic init .
+eic status
+eic scene-map Main --depth 2
+eic inspect "unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar"
+eic wiring GameOverUI
+eic impact Assets/Scripts/HealthBar.cs
+eic impact --git
+eic read PlayerController.ApplyDamage
+```
+
+Before each query EIC checks file timestamps and updates the index if something changed
+(`--no-update` skips this and reports `status: stale`).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `eic init [path]` | Detect the engine, create `.eic/`, build the index |
+| `eic update [--full]` | Incremental update (`--full` rebuilds) |
+| `eic status` | Freshness, node and edge counts, unresolved / unindexed counts |
+| `eic scene-map [scene] [--depth N]` | Hierarchy skeleton; Transform and default-only components are folded |
+| `eic inspect <target>` | Node, components, overridden values, events and references |
+| `eic wiring <target>` | Code <-> scene / UI / event links in both directions |
+| `eic impact <target...> \| --git [--depth N]` | Files, scenes and prefabs that depend on the targets |
+| `eic read <target> [--lines A:B]` | Source lines (refuses paths outside the project) |
+| `query`, `errors`, `feedback`, `bench`, `patch` | Planned (P2-P6); exit code 5 |
+
+A `<target>` may be a URI, a project-relative path, a qualified name
+(`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
+
+Common options: `--root`, `--json`, `--limit N` (default 20), `--no-update`, `--no-embed`,
+`--session ID`, `-v`.
+
+Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
+5 not implemented yet.
+
+## Output
+
+```text
+TASK: wiring GameOverUI.ShowGameOver
+ROUTE: exact+graph
+
+FINDINGS:
+- BINDS_EVENT <-: unity://scene/Assets/Scenes/Main.unity::Canvas/RetryButton#Button
+  source: Assets/Scenes/Main.unity:98-121
+  confidence: confirmed
+  evidence: BINDS_EVENT from unity://scene/Assets/Scenes/Main.unity::Canvas/RetryButton#Button (m_OnClick -> GameOverUI.ShowGameOver)
+
+NEXT:
+- 1 calls into engine/runtime APIs hidden (external)
+
+INDEX:
+- status: fresh
+- unresolved_refs: 1
+- unindexed_files: 0
+```
+
+`--json` prints the same content as JSON.
+
+URIs follow `{engine}://{domain}/{path}::{qualname}`: `unity://script/...::Class.Method`,
+`unity://scene/...::Canvas/HUD#Component`, `unity://prefab/...`, `unity://asset/<path>`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    CLI["eic CLI<br/>cli.py"] --> IDX["indexer.py<br/>scan, extract, apply, resolve"]
+    CLI --> Q["graph/query.py<br/>scene-map, inspect, wiring, impact"]
+    IDX --> AD["EngineAdapter<br/>adapters/base.py"]
+    AD --> U["Unity adapter<br/>.meta GUIDs, Unity YAML, tree-sitter C#"]
+    AD --> D["Dummy adapter (tests)"]
+    IDX --> ST[("SQLite<br/>.eic/index.db")]
+    IDX --> RS["graph/resolve.py<br/>confidence"]
+    RS --> ST
+    Q --> ST
+    Q --> OUT["output.py<br/>text / JSON"]
+```
+
+- **Incremental update**: each asset and its `.meta` form a unit. Changed units are
+  re-extracted; nodes keep their ids when their URI stays the same, and only nodes whose
+  `content_hash` changed are written.
+- **Resolution**: references by name (C# calls, base types) and by GUID are re-resolved over
+  the whole graph after every update, so links across files never go stale.
+- **Confidence**: GUID, serialized and event links are `confirmed`; a unique name match is
+  `likely`; several candidates are `guess`; `SendMessage("X")`, `Invoke`, `GetComponent("X")`,
+  `Find("X")` are `dynamic_suspect`; a missing GUID is `unresolved`. Unity and .NET APIs are
+  marked `external` and not counted as unresolved.
+
+## Files created in the project
+
+`<project>/.eic/`: `index.db`, `config.json` (exclude patterns, embedding and weight
+settings), `inbox/`, `logs/eic.log`, and a `.gitignore`. EIC changes nothing else.
+
+## Development
+
+```powershell
+pip install -e ".[dev]"
+ruff check src tests
+mypy
+pytest -q
+```
+
+Test data lives in `tests/fixtures/unity_min/` (a tiny Unity-like project).
+
+## License
+
+MIT

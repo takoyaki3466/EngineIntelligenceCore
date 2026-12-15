@@ -1,5 +1,5 @@
 # Engine Intelligence Core（EIC）P0+P1 仕様書
-作成：2026-12-15（/code）　状態：承認済み
+作成：2026-12-15（/code）　状態：実装済み（P0+P1）
 
 要件定義：[engine_intelligence_core.md](engine_intelligence_core.md)（全体 P0〜P6）。本書はそのうち今回作る **P0＋P1（Unity 縦串）** の範囲と決定事項を定める。要件定義に書いてあることは本書でも有効で、本書は範囲と実装上の決定を足す。
 
@@ -93,24 +93,25 @@ engine_intelligence_core/
 ## 成果物チェックリスト
 | 成果物 | 担当（main/fixer） | 確かめ方（Grep・lint・ビルド・目視） | 済 |
 |---|---|---|---|
-| pyproject.toml（依存・エントリポイント・ruff・mypy・pytest） | main | `pip install -e .` → `eic --help` | |
-| store（スキーマ・CRUD・差分適用） | main | test_store.py | |
-| EngineAdapter 契約・ダミーアダプタ | main | test_dummy_adapter.py | |
-| init／update／status | main | test_cli_e2e.py | |
-| Unity：GUID・YAML・シーン・Prefab・イベント・props | main | test_yaml_doc.py／test_unity_extract.py | |
-| C# 解析 | main | test_csharp.py | |
-| 参照解決と確実度 | main | test_resolve.py | |
-| scene-map／inspect／wiring／impact／read（テキスト・JSON） | main | test_cli_e2e.py | |
-| 差分更新 | main | test_update_diff.py | |
-| 未実装コマンドの終了コード 5 | main | test_cli_e2e.py | |
-| ログ基盤（`.eic/logs/`、query_logs 記録） | main | test_cli_e2e.py | |
-| README（使い方・コマンド例・構成図 Mermaid） | main | 目視 | |
-| CHANGELOG.md・LICENSE（MIT） | main | 目視 | |
-| docstring 方針（公開関数・クラスに1〜3行の docstring） | main | ruff の D 系は使わず checker の目視 | |
-| .gitignore・最初のコミット | main | `git status` | |
-| CI（.github/workflows/ci.yml：windows-latest で ruff・mypy・pytest） | main | YAML 構文（lint_check config）。実行は push 後 | |
-| lint・型 | main | lint_check.py | |
-| checker によるリグレッション確認 | checker | `git diff` | |
+| pyproject.toml（依存・エントリポイント・ruff・mypy・pytest） | main | `pip install -e .` → `eic --help` | ✓ |
+| store（スキーマ・CRUD・差分適用） | main | test_store.py | ✓ |
+| EngineAdapter 契約・ダミーアダプタ | main | test_dummy_adapter.py | ✓ |
+| init／update／status | main | test_cli_e2e.py | ✓ |
+| Unity：GUID・YAML・シーン・Prefab・イベント・props | main | test_yaml_doc.py／test_unity_extract.py | ✓ |
+| C# 解析 | main | test_csharp.py | ✓ |
+| 参照解決と確実度 | main | test_resolve.py | ✓ |
+| scene-map／inspect／wiring／impact／read（テキスト・JSON） | main | test_cli_e2e.py | ✓ |
+| 差分更新 | main | test_update_diff.py | ✓ |
+| 未実装コマンドの終了コード 5 | main | test_cli_e2e.py | ✓ |
+| ログ基盤（`.eic/logs/`、query_logs 記録） | main | test_cli_e2e.py | ✓ |
+| README（使い方・コマンド例・構成図 Mermaid） | main | 目視 | ✓ |
+| CHANGELOG.md・LICENSE（MIT） | main | 目視 | ✓ |
+| docstring 方針（公開関数・クラスに1〜3行の docstring） | main | ruff の D 系は使わず checker の目視 | ✓ |
+| .gitignore・最初のコミット | main | `git status` | ✓ 最初のコミットのみ（実装は未コミット） |
+| CI（.github/workflows/ci.yml：windows-latest で ruff・mypy・pytest） | main | YAML 構文（lint_check config）。実行は push 後 | △ 構文のみ（実行は push 後） |
+| lint・型 | main | lint_check.py | ✓ |
+| checker によるリグレッション確認 | checker | `git diff` | ✓ |
+
 
 ## 独自の仮定
 - 差分更新は「変更ファイルを再抽出 → ノードを URI で突き合わせ、`content_hash` が変わったノード・エッジだけを DB に反映」とする。ノード ID は URI が同じなら保つ。要件 §4.3 の tree-sitter の構文木の差分（`edit`）を使う増分解析は、関数単位のハッシュ比較で代える（効果は同じで実装が単純なため）。
@@ -127,3 +128,5 @@ engine_intelligence_core/
 
 ## 変更履歴
 - 2026-12-15 作成
+- 2026-12-15 checker 指摘で修正：`impact --git` の非 ASCII パス（quotepath・-z・UTF-8）、壊れた config.json と不正な --limit・--lines A>B を終了コード 2 に
+- 2026-12-15 実装：`props` に `origin_uri` 列を追加（オーバーライド元を URI で持ち、解決時に `origin_node_id` を埋める）。`edges.dst_id` は未解決時 NULL、参照先の情報は `attrs_json.target` に持つ。init/update の流れを `src/eic/indexer.py` に置いた。名前一致で候補が複数のときは候補ごとに `derived` 行を足す。C# の呼び出しで呼び先がプロジェクト内に見つからないもの（`Debug.Log` 等）は `external`（未解決件数に数えない）

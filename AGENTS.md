@@ -1,7 +1,10 @@
 # Project Map & Operating Rules
 
 ## Directory Map
-- 現在はコード未作成（`AGENTS.md`・`PROGRESS.md`・`CLAUDE.md` のみ）。フォルダを追加したらここに役割を追記する。
+- `src/eic/` : 本体。`cli.py`（コマンド・終了コード）、`indexer.py`（init/update/鮮度確認の流れ）、`store/`（SQLite）、`adapters/`（契約・ダミー・`unity/`）、`graph/`（`resolve.py` 確実度、`query.py` 問い合わせ）、`output.py`（標準形式・JSON）
+- `tests/` : pytest。`fixtures/unity_min/` は小さな Unity 風プロジェクト。`test_cli_e2e.py` は `python -m eic` を subprocess で通す
+- `.github/workflows/ci.yml` : windows-latest で ruff・mypy・pytest
+- `README.md`・`CHANGELOG.md`・`LICENSE`（MIT）・`pyproject.toml`
 - `engine_intelligence_core.md` : 全体の要件定義（P0〜P6）
 - `SPEC.md` : 今回の実装範囲（P0+P1 Unity 縦串）の仕様書。予定構成は SPEC.md の「フォルダ構成」
 
