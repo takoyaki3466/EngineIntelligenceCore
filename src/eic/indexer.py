@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from eic import errors as err
 from eic.adapters import registry
-from eic.adapters.base import ChangeSet, EngineAdapter, EngineInfo
+from eic.adapters.base import ChangeSet, EngineAdapter, EngineInfo, GraphDelta
 from eic.config import eic_dir, load_config, write_default_files
 from eic.graph.resolve import resolve_all
 from eic.logs import get_logger
 from eic.search import embed, fts
-from eic.store.db import Store, now_iso
+from eic.store.db import ApplyStats, Store, now_iso
 
 
 class EicError(Exception):
@@ -136,7 +138,7 @@ def run_update(
     since = {} if full else store.file_states()
     cs = adapter.scan_changes(since, full=full)
     res = UpdateResult(changed_units=cs.changed, removed_units=list(cs.removed))
-    if cs.is_empty() and not full:
+    if cs.is_empty() and not full and not errors_stale(store, adapter):
         with store.conn:
             store.save_file_states(cs.state)
         res.semantic = refresh_search(store, adapter.root, [], no_embed, res)
@@ -150,11 +152,17 @@ def run_update(
         if full:
             store.clear_graph()
         stats = store.apply_delta(delta, adapter.engine)
+        e_stats = ingest_errors(store, adapter)
         resolve_all(store.conn, adapter.externals())
+        if units is not None:
+            units = sorted(set(units) | {err.ERRORS_UNIT})
         res.fts_rebuilt = fts.refresh(store.conn, adapter.root, units, before).rebuilt
         store.save_file_states(cs.state)
         store.set_meta("last_update", now_iso())
     res.stats = stats.as_dict()
+    for key, value in e_stats.as_dict().items():
+        if key != "units":
+            res.stats[key] += value
     res.semantic = refresh_search(store, adapter.root, [], no_embed, res, after_update=True)
     res.seconds = time.perf_counter() - t0
     log.info(
@@ -210,6 +218,38 @@ def refresh_search(
     return vr.status
 
 
+def errors_state(adapter: EngineAdapter) -> str:
+    """Stat fingerprint of the adapter's error sources."""
+    out: list[list[object]] = []
+    for p in adapter.error_sources():
+        if p.is_file():
+            st = p.stat()
+            out.append([p.as_posix(), st.st_mtime_ns, st.st_size])
+    return json.dumps(sorted(out))
+
+
+def errors_stale(store: Store, adapter: EngineAdapter) -> bool:
+    """True when error sources changed since the last ingest."""
+    return (store.get_meta("errors_state") or "[]") != errors_state(adapter)
+
+
+def ingest_errors(store: Store, adapter: EngineAdapter) -> ApplyStats:
+    """Replace the ``@errors`` unit with de-duplicated groups (inside the caller's
+    transaction, after the code graph is applied). Returns the apply statistics."""
+    state = errors_state(adapter)  # before reading: lines appended meanwhile stay "stale"
+    try:
+        occurrences = adapter.collect_errors()
+    except OSError as e:
+        get_logger().warning("cannot read errors: %s", e)
+        occurrences = []
+    groups = err.dedup(occurrences)
+    ud = err.build_delta(store.conn, adapter.engine, groups)
+    stats = store.apply_delta(GraphDelta(units={err.ERRORS_UNIT: ud}), adapter.engine)
+    store.set_meta("errors_state", state)
+    get_logger().info("errors: %d groups from %d occurrences", len(groups), len(occurrences))
+    return stats
+
+
 def check_fresh(store: Store, adapter: EngineAdapter) -> ChangeSet:
     """Stat-only scan: which units changed since the last update."""
     return adapter.scan_changes(store.file_states())
@@ -221,7 +261,7 @@ def ensure_fresh(
     """Update before a query unless ``no_update``; return INDEX info."""
     cs = check_fresh(store, adapter)
     status = "fresh"
-    if not cs.is_empty() or store.rebuilt:
+    if not cs.is_empty() or store.rebuilt or errors_stale(store, adapter):
         if no_update:
             status = "stale"
         else:

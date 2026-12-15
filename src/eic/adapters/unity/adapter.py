@@ -15,6 +15,7 @@ from eic.adapters.base import (
     FileState,
     GraphDelta,
     NodeSpec,
+    NormalizedError,
     UnitDelta,
     group_changes,
     read_text,
@@ -23,6 +24,7 @@ from eic.adapters.base import (
     unit_of,
 )
 from eic.adapters.unity.csharp import parse_csharp
+from eic.adapters.unity.errors import read_unity_errors
 from eic.adapters.unity.guid import (
     BUILTIN_PREFIXES,
     BUILTIN_SCRIPT_GUIDS,
@@ -61,6 +63,9 @@ class UnityAdapter(EngineAdapter):
 
     def externals(self) -> Externals:
         return Externals(set(EXTERNAL_TYPES), dict(BUILTIN_SCRIPT_GUIDS), BUILTIN_PREFIXES)
+
+    def collect_errors(self) -> list[NormalizedError]:
+        return read_unity_errors(self.root)
 
     # --- scanning -----------------------------------------------------------
     def _files(self) -> list[str]:

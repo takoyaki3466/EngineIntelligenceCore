@@ -8,6 +8,9 @@
   and a query-vector cache, intent router, `eic query` (E/L/D/G/H signals, L0-L2).
 - `eic init --engine unity|roblox|unreal`; without it a terminal asks (detected engine as the
   default). The choice is stored in `.eic/config.json` and checked on every command.
+- P3: E/L/D/G/H scoring with per-intent weights, L0-L2 context levels (no source lines),
+  error normalisation and de-duplication into `kind=error` nodes, `eic errors [--dedup]`,
+  Unity Editor exporter `plugins/unity/Editor/EicErrorExporter.cs`.
 
 ## 0.1.0 - 2026-12-15
 ### Added

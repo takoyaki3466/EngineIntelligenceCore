@@ -40,7 +40,6 @@ from eic.search import context, embed, score
 from eic.store.db import Store, now_iso
 
 NOT_IMPLEMENTED = {
-    "errors": "P3",
     "feedback": "P4",
     "bench": "P4",
     "patch": "P6",
@@ -110,8 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("text", nargs="*", help="identifier, URI, error text or natural language")
     p.add_argument("--intent", help="locate|inspect|debug|impact|search|prepare (default: guess)")
     p.add_argument("--level", default="L1", help="L0 overview | L1 structure | L2 details")
-    p = subs.add_parser("errors", parents=[c], help="(P3) deduplicated errors")
-    p.add_argument("--dedup", action="store_true")
+    p = subs.add_parser("errors", parents=[c], help="compile and runtime errors")
+    p.add_argument("--dedup", action="store_true", help="one entry per error (count, first, last)")
     p = subs.add_parser("feedback", parents=[c], help="(P4) explicit feedback")
     p.add_argument("--useful", nargs="*")
     p.add_argument("--failed", action="store_true")
@@ -462,6 +461,72 @@ def cmd_query(args: argparse.Namespace, root: Path, store: Store) -> int:
     return 0
 
 
+def cmd_errors(args: argparse.Namespace, root: Path, store: Store) -> int:
+    t0 = time.perf_counter()
+    adapter = make_adapter(store, root)
+    index = ensure_fresh(store, adapter, _opt(args, "no_update", False), True)
+    report = Report("errors --dedup" if args.dedup else "errors", "errors:" + adapter.engine)
+    if args.dedup:
+        rows = store.conn.execute(
+            "SELECT * FROM nodes WHERE kind='error' ORDER BY "
+            "json_extract(attrs_json, '$.last') DESC, json_extract(attrs_json, '$.count') DESC"
+        ).fetchall()
+        for r in rows:
+            a = q.attrs(r)
+            related = [
+                f"{q._edge_dst_text(store.conn, e)} ({e['confidence']}, {e['evidence']})"
+                for e in q.out_edges(store.conn, int(r["id"]))
+            ]
+            extra = {"kind": str(a.get("error_kind", "error")), "count": str(a.get("count", 1))}
+            if a.get("first"):
+                extra["first"] = str(a["first"])
+                extra["last"] = str(a.get("last", ""))
+            if a.get("stack"):
+                extra["stack"] = " | ".join(str(a["stack"]).splitlines()[:3])
+            if related:
+                extra["related"] = "; ".join(related)
+            report.findings.append(
+                Finding(
+                    f"{a.get('error_kind', 'error')}: {r['name']}",
+                    r["uri"],
+                    f"{a['file']}:{a['line']}" if a.get("file") else "",
+                    "confirmed" if related else "unresolved",
+                    "no project node matches the location" if not related else "",
+                    extra=extra,
+                )
+            )
+        total = sum(int(q.attrs(r).get("count", 1)) for r in rows)
+        report.summary = [f"{len(rows)} distinct errors, {total} occurrences"]
+    else:
+        from eic import errors as err
+
+        occ = adapter.collect_errors()
+        for e in reversed(occ):
+            kind = err.KIND_ALIASES.get(e.kind.lower(), e.kind.lower())
+            key = err.error_key(kind, e.message, e.stack)
+            first = e.message.strip().splitlines()[0] if e.message.strip() else ""
+            report.findings.append(
+                Finding(
+                    f"{kind}: {first[:200]}",
+                    err.error_uri(adapter.engine, key),
+                    f"{e.file}:{e.line}" if e.file else "",
+                    extra={"time": e.time} if e.time else {},
+                )
+            )
+        report.summary = [f"{len(occ)} occurrences (newest first; --dedup groups them)"]
+    if not report.findings:
+        report.next.append(
+            "no errors recorded (Unity: add plugins/unity/Editor/EicErrorExporter.cs)"
+            if adapter.engine == "unity"
+            else "no errors recorded"
+        )
+    report.findings = truncate(report.findings, _limit(args, root), report)
+    report.index = index
+    _log_query(store, args, report.route, _ids_for(store, report.findings), [], t0, "errors")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
 def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
     t0 = time.perf_counter()
     ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
@@ -476,7 +541,17 @@ def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
         except ValueError as e:
             raise EicError(EXIT_ARGS, f"--lines must be A:B, got {args.lines!r}") from e
     opened: list[int] = []
-    if rows:
+    if rows and rows[0]["kind"] == "error":  # read the location the error was reported at
+        ea = q.attrs(rows[0])
+        if not ea.get("file"):
+            raise EicError(
+                EXIT_NOT_FOUND,
+                f"{args.target} has no source location (see `eic errors --dedup`)",
+            )
+        line = int(ea.get("line") or 1)
+        rel = str(ea["file"])
+        rng = rng or (max(1, line - 5), line + 5)
+    elif rows:
         r = rows[0]
         rel = r["source_path"]
         opened = [int(r["id"])]
@@ -524,6 +599,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "impact": cmd_impact,
     "read": cmd_read,
     "query": cmd_query,
+    "errors": cmd_errors,
 }
 
 

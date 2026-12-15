@@ -145,13 +145,16 @@ class SourceExcerpt:
 
 @dataclass
 class NormalizedError:
-    """A compile or runtime error (P3)."""
+    """One compile or runtime error occurrence as an adapter read it (P3)."""
 
     kind: str
     message: str
     stack: str = ""
     uri: str = ""
     count: int = 1
+    time: str = ""
+    file: str = ""
+    line: int = 0
 
 
 class NotImplementedPhase(NotImplementedError):
@@ -191,9 +194,16 @@ class EngineAdapter(ABC):
         """Names this engine defines outside the project (used by the resolver)."""
         return Externals()
 
+    def error_sources(self) -> list[Path]:
+        """Files whose change means new errors (default: ``.eic/errors.jsonl``)."""
+        d = self.root / ".eic"
+        return [d / "errors.jsonl", d / "errors.jsonl.1"]
+
     def collect_errors(self) -> list[NormalizedError]:
-        """Collect engine errors (P3)."""
-        raise NotImplementedPhase("collect_errors is planned for P3")
+        """Read errors from ``.eic/errors.jsonl`` (one JSON object per line)."""
+        from eic.errors import read_errors_jsonl
+
+        return read_errors_jsonl(self.root / ".eic" / "errors.jsonl")
 
     def plan_patch(self, patch_spec: dict[str, Any]) -> Any:
         """P6."""

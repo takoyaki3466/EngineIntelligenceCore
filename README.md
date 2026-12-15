@@ -50,7 +50,8 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic impact <target...> \| --git [--depth N]` | Files, scenes and prefabs that depend on the targets |
 | `eic read <target> [--lines A:B]` | Source lines (refuses paths outside the project) |
 | `eic query <text> [--intent I] [--level L0\|L1\|L2]` | Adaptive search: exact, FTS5, optional embeddings, graph |
-| `errors`, `feedback`, `bench`, `patch` | Planned (P3-P6); exit code 5 |
+| `eic errors [--dedup]` | Compile and runtime errors; `--dedup` groups them (count, first, last, related nodes) |
+| `feedback`, `bench`, `patch` | Planned (P4-P6); exit code 5 |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -131,6 +132,15 @@ flowchart LR
 - **Levels**: L0 overview (engine, subsystems, scenes, freshness), L1 nodes with confidence and
   evidence (default), L2 adds signatures, overridden props, wiring and related errors. No level
   prints source lines; use `eic read` for L3.
+
+## Errors
+
+Unity: copy `plugins/unity/Editor/EicErrorExporter.cs` into any `Editor/` folder of the project.
+It appends compile errors and runtime errors, exceptions, asserts and warnings to
+`.eic/errors.jsonl` (only when `.eic/` exists). EIC groups them by kind and a normalised
+message and stack (numbers, addresses, GUIDs and line numbers masked), links each group to the
+method or file it points at, and stores it as a `kind=error` node, so `query`, L2 and the
+history signal see it. A changed `errors.jsonl` makes the index stale like a changed source file.
 
 ## Files created in the project
 

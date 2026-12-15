@@ -164,7 +164,7 @@ def test_stale_and_auto_update(indexed: Path) -> None:
     assert r["index"]["status"] == "fresh"
 
 
-@pytest.mark.parametrize("cmd", ["errors", "feedback", "bench", "patch"])
+@pytest.mark.parametrize("cmd", ["feedback", "bench", "patch"])
 def test_not_implemented_exit_5(indexed: Path, cmd: str) -> None:
     assert eic(indexed, cmd).returncode == 5
 
@@ -210,3 +210,18 @@ def test_init_engine_choice(unity_project: Path) -> None:
 def test_init_without_engine_needs_detection(tmp_path: Path) -> None:
     r = eic(tmp_path, "init", ".")
     assert r.returncode == 4 and "--engine" in r.stderr
+
+
+def test_errors_dedup(indexed: Path) -> None:
+    src = Path(__file__).parent / "fixtures" / "errors" / "unity_errors.jsonl"
+    (indexed / ".eic" / "errors.jsonl").write_text(src.read_text(encoding="utf-8"), "utf-8")
+    r = eic(indexed, "errors", "--dedup")
+    assert r.returncode == 0, r.stderr
+    assert "3 distinct errors, 5 occurrences" in r.stdout
+    assert "count: 2" in r.stdout and "PlayerController.ApplyDamage" in r.stdout
+    data = json.loads(eic(indexed, "errors", "--json").stdout)
+    assert len(data["findings"]) == 5
+    assert data["findings"][0]["name"].startswith("error: Missing sprite")
+    compile_uri = next(f["uri"] for f in data["findings"] if f["name"].startswith("compile"))
+    r = eic(indexed, "read", compile_uri)
+    assert r.returncode == 0 and "SOURCE: Assets/Scripts/HealthBar.cs:7-17" in r.stdout

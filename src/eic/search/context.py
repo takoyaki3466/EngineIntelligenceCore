@@ -30,6 +30,14 @@ def label(r: sqlite3.Row) -> str:
     return str(r["name"])
 
 
+def source(r: sqlite3.Row) -> str:
+    """``path:lines``; an error points at the location it was reported for."""
+    if r["kind"] == "error":
+        a = q.attrs(r)
+        return f"{a['file']}:{a.get('line', 0)}" if a.get("file") else ""
+    return q.source_of(r)
+
+
 def overview(conn: sqlite3.Connection, engine: str, version: str) -> list[str]:
     """L0 summary lines: engine, subsystems, scenes."""
     lines = [f"engine: {engine} {version}".rstrip()]
@@ -124,7 +132,7 @@ def build_report(
         f = Finding(
             label(r),
             r["uri"],
-            q.source_of(r),
+            source(r),
             c.confidence,
             "; ".join(c.evidence),
             extra={"kind": r["kind"], "score": f"{c.score:.2f}"},
@@ -166,7 +174,7 @@ def _next(
     if unindexed:
         report.next.append("unindexed (no structure extracted): " + ", ".join(unindexed[:5]))
     if rows:
-        top = rows[0]
+        top = next((r for r in rows if r["kind"] != "error"), rows[0])
         if level != "L2":
             report.next.append(f"eic query {res.text!r} --level L2 (details)")
         report.next.append(f"eic read {top['uri']} (L3 source)")
