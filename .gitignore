@@ -9,3 +9,5 @@ dist/
 .ruff_cache/
 .eic/
 .study_cache/
+/tests/
+/.idea/
