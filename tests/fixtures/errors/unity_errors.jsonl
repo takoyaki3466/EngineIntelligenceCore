@@ -1,7 +1,0 @@
-{"time":"2026-12-15T10:00:00Z","kind":"Exception","message":"NullReferenceException: Object reference not set to an instance of an object","stack":"PlayerController.ApplyDamage (System.Int32 amount) (at Assets/Scripts/PlayerController.cs:20)\nUnityEngine.Events.InvokableCall.Invoke () [0x00010] in <4c1d>:0","file":"","line":0}
-{"time":"2026-12-15T10:00:05Z","kind":"Exception","message":"NullReferenceException: Object reference not set to an instance of an object","stack":"PlayerController.ApplyDamage (System.Int32 amount) (at Assets/Scripts/PlayerController.cs:21)\nUnityEngine.Events.InvokableCall.Invoke () [0x00022] in <4c1d>:0","file":"","line":0}
-{"time":"2026-12-15T10:01:00Z","kind":"compile","message":"Assets/Scripts/HealthBar.cs(12,9): error CS0103: The name 'Clampp' does not exist in the current context","stack":"","file":"Assets/Scripts/HealthBar.cs","line":12}
-{"time":"2026-12-15T10:02:00Z","kind":"Log","message":"refreshed","stack":"","file":"","line":0}
-not json
-{"time":"2026-12-15T10:03:00Z","kind":"Error","message":"Missing sprite 0x7ffd1234 for slot 17","stack":"","file":"","line":0}
-{"time":"2026-12-15T10:04:00Z","kind":"Error","message":"Missing sprite 0x7ffd9999 for slot 3","stack":"","file":"","line":0}
