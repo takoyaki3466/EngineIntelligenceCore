@@ -9,9 +9,10 @@ from typing import Any
 
 from eic.adapters import registry
 from eic.adapters.base import ChangeSet, EngineAdapter, EngineInfo
-from eic.config import eic_dir, write_default_files
+from eic.config import eic_dir, load_config, write_default_files
 from eic.graph.resolve import resolve_all
 from eic.logs import get_logger
+from eic.search import embed, fts
 from eic.store.db import Store, now_iso
 
 
@@ -23,6 +24,7 @@ class EicError(Exception):
         self.code = code
 
 
+DOWN_RETRY_S = 300
 EXIT_OK, EXIT_INTERNAL, EXIT_ARGS, EXIT_NO_INDEX, EXIT_NOT_FOUND, EXIT_NOT_IMPL = range(6)
 
 
@@ -34,6 +36,9 @@ class UpdateResult:
     removed_units: list[str] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)
     seconds: float = 0.0
+    fts_rebuilt: int = 0
+    embedded: int = 0
+    semantic: str = "off"
 
 
 def index_path(root: Path) -> Path:
@@ -88,8 +93,11 @@ def init_project(root: Path) -> tuple[EngineInfo, UpdateResult]:
     return info, result
 
 
-def run_update(store: Store, adapter: EngineAdapter, full: bool = False) -> UpdateResult:
-    """Scan, extract and apply the changes atomically, then re-resolve references."""
+def run_update(
+    store: Store, adapter: EngineAdapter, full: bool = False, no_embed: bool = False
+) -> UpdateResult:
+    """Scan, extract and apply the changes atomically, re-resolve references, then refresh
+    the FTS rows of the touched units and (when enabled) their vectors."""
     t0 = time.perf_counter()
     log = get_logger()
     since = {} if full else store.file_states()
@@ -98,27 +106,75 @@ def run_update(store: Store, adapter: EngineAdapter, full: bool = False) -> Upda
     if cs.is_empty() and not full:
         with store.conn:
             store.save_file_states(cs.state)
+        res.semantic = refresh_search(store, adapter.root, [], no_embed, res)
         res.seconds = time.perf_counter() - t0
         return res
     delta = adapter.extract(cs)
+    units = None if full else sorted(set(cs.changed) | set(cs.removed))
     with store.conn:
+        # neighbours of removed units name them in their texts: collect before they go
+        before = [] if full else fts.affected_ids(store.conn, list(cs.removed))
         if full:
             store.clear_graph()
         stats = store.apply_delta(delta, adapter.engine)
         resolve_all(store.conn, adapter.externals())
+        res.fts_rebuilt = fts.refresh(store.conn, adapter.root, units, before).rebuilt
         store.save_file_states(cs.state)
         store.set_meta("last_update", now_iso())
     res.stats = stats.as_dict()
+    res.semantic = refresh_search(store, adapter.root, [], no_embed, res, after_update=True)
     res.seconds = time.perf_counter() - t0
     log.info(
-        "update full=%s changed=%d removed=%d stats=%s %.2fs",
+        "update full=%s changed=%d removed=%d stats=%s fts=%d embedded=%d semantic=%s %.2fs",
         full,
         len(cs.changed),
         len(cs.removed),
         res.stats,
+        res.fts_rebuilt,
+        res.embedded,
+        res.semantic,
         res.seconds,
     )
     return res
+
+
+def refresh_search(
+    store: Store,
+    root: Path,
+    units: list[str] | None,
+    no_embed: bool,
+    res: UpdateResult,
+    after_update: bool = False,
+) -> str:
+    """FTS rows for ``units`` (all when None, or when rows are missing), then vectors for any
+    unit lacking one. After a failed embedding call, query-time retries wait DOWN_RETRY_S."""
+    n_nodes = store.conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+    n_units = store.conn.execute("SELECT COUNT(*) FROM search_units").fetchone()[0]
+    if units == [] and n_nodes != n_units:
+        units = None  # an interrupted refresh: repair everything
+    if units is None or units:
+        with store.conn:
+            res.fts_rebuilt = fts.refresh(store.conn, root, units).rebuilt
+    try:
+        backend = embed.make_backend(load_config(root), no_embed)
+    except embed.EmbedUnavailable as e:
+        get_logger().warning("%s", e)
+        return "unavailable"
+    if backend is None:
+        return "off"
+    if embed.pending(store.conn, backend.model_id) == 0:
+        return "on"
+    down = store.get_meta("embed_down_at")
+    if not after_update and down and time.time() - float(down) < DOWN_RETRY_S:
+        return "unavailable"
+    with store.conn:
+        vr = embed.refresh_vectors(store.conn, backend)
+        if vr.status == "unavailable":
+            store.set_meta("embed_down_at", str(time.time()))
+        else:
+            store.conn.execute("DELETE FROM meta WHERE key='embed_down_at'")
+    res.embedded = vr.embedded
+    return vr.status
 
 
 def check_fresh(store: Store, adapter: EngineAdapter) -> ChangeSet:
@@ -126,15 +182,20 @@ def check_fresh(store: Store, adapter: EngineAdapter) -> ChangeSet:
     return adapter.scan_changes(store.file_states())
 
 
-def ensure_fresh(store: Store, adapter: EngineAdapter, no_update: bool) -> dict[str, Any]:
+def ensure_fresh(
+    store: Store, adapter: EngineAdapter, no_update: bool, no_embed: bool = False
+) -> dict[str, Any]:
     """Update before a query unless ``no_update``; return INDEX info."""
     cs = check_fresh(store, adapter)
     status = "fresh"
-    if not cs.is_empty():
+    if not cs.is_empty() or store.rebuilt:
         if no_update:
             status = "stale"
         else:
-            run_update(store, adapter)
+            run_update(store, adapter, no_embed=no_embed)
+            store.rebuilt = False
+    if not no_update and status == "fresh":
+        refresh_search(store, adapter.root, [], no_embed, UpdateResult())
     counts = store.counts()
     return {
         "status": status,

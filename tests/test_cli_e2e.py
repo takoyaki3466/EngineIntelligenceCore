@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -143,7 +144,6 @@ def test_bad_config_exit_2(indexed: Path) -> None:
 def test_query_logs_recorded(indexed: Path) -> None:
     eic(indexed, "wiring", "HealthBar", "--session", "s1")
     eic(indexed, "read", "HealthBar.SetValue", "--session", "s1")
-    import sqlite3
 
     con = sqlite3.connect(indexed / ".eic" / "index.db")
     rows = con.execute(
@@ -163,7 +163,7 @@ def test_stale_and_auto_update(indexed: Path) -> None:
     assert r["index"]["status"] == "fresh"
 
 
-@pytest.mark.parametrize("cmd", ["query", "errors", "feedback", "bench", "patch"])
+@pytest.mark.parametrize("cmd", ["errors", "feedback", "bench", "patch"])
 def test_not_implemented_exit_5(indexed: Path, cmd: str) -> None:
     assert eic(indexed, cmd).returncode == 5
 
@@ -172,3 +172,21 @@ def test_limit(indexed: Path) -> None:
     data = json.loads(eic(indexed, "scene-map", "--limit", "2", "--json").stdout)
     assert len(data["findings"]) == 2
     assert any("more not shown" in n for n in data["next"])
+
+
+def test_query_semantic_off(indexed: Path) -> None:
+    r = eic(indexed, "query", "ApplyDamage", "--session", "q1")
+    assert r.returncode == 0, r.stderr
+    assert "ROUTE: locate (single identifier)" in r.stdout
+    assert "semantic:off" in r.stdout
+    assert "PlayerController.ApplyDamage" in r.stdout
+    data = json.loads(eic(indexed, "query", "health bar", "--json", "--no-embed").stdout)
+    assert data["route"].endswith("semantic:off")
+    assert data["findings"][0]["confidence"] in ("confirmed", "likely", "guess")
+    assert eic(indexed, "query").returncode == 2
+    assert eic(indexed, "query", "x", "--level", "L3").returncode == 2
+    assert eic(indexed, "query", "x", "--intent", "nope").returncode == 2
+    con = sqlite3.connect(indexed / ".eic" / "index.db")
+    intent = con.execute("SELECT intent FROM query_logs WHERE session_id='q1'").fetchone()[0]
+    con.close()
+    assert intent == "locate"

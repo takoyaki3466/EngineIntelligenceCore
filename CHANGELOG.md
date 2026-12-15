@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+### Added
+- P2: schema v2 (`search_units`, FTS5 trigram `nodes_fts`; an older index is rebuilt
+  automatically), semantic unit texts, incremental FTS refresh, opt-in embeddings (Ollama
+  `qwen3-embedding:0.6b` by default, fake backend for tests) with vector reuse by content hash
+  and a query-vector cache, intent router, `eic query` (E/L/D/G/H signals, L0-L2).
+
 ## 0.1.0 - 2026-12-15
 ### Added
 - P0: SQLite store (nodes / edges / props / chunks_vec / query_logs / meta), `EngineAdapter`

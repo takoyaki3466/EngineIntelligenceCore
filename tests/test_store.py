@@ -24,7 +24,7 @@ def test_all_tables_exist(tmp_path: Path) -> None:
     s = Store(tmp_path / "i.db")
     names = {r[0] for r in s.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(TABLES) <= names
-    assert s.get_meta("schema_version") == "1"
+    assert s.get_meta("schema_version") == "2"
     s.close()
 
 

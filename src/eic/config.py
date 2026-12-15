@@ -12,12 +12,28 @@ EIC_DIR = ".eic"
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "exclude": ["Library/**", "Temp/**", "Logs/**", "obj/**", ".eic/**"],
-    "embedding": {"enabled": False, "backend": "ollama", "model": "nomic-embed-text"},
-    "weights": {"exact": 1.0, "lexical": 0.6, "semantic": 0.0, "graph": 0.8, "history": 0.2},
+    "embedding": {
+        "enabled": False,
+        "backend": "ollama",
+        "model": "qwen3-embedding:0.6b",
+        "url": "http://localhost:11434",
+        "timeout": 30,
+    },
+    # Per-intent weights of S = we*E + wl*L + ws*D + wg*G + wh*H (requirements 5.1).
+    "weights": {
+        "locate": {"exact": 1.0, "lexical": 0.4, "semantic": 0.2, "graph": 0.3, "history": 0.1},
+        "inspect": {"exact": 1.0, "lexical": 0.3, "semantic": 0.1, "graph": 0.4, "history": 0.1},
+        "debug": {"exact": 0.5, "lexical": 1.0, "semantic": 0.5, "graph": 0.6, "history": 0.4},
+        "impact": {"exact": 0.8, "lexical": 0.3, "semantic": 0.3, "graph": 1.0, "history": 0.3},
+        "search": {"exact": 0.4, "lexical": 0.8, "semantic": 0.8, "graph": 0.4, "history": 0.1},
+        "prepare": {"exact": 0.9, "lexical": 0.4, "semantic": 0.3, "graph": 0.8, "history": 0.2},
+    },
+    "history": {"git": True},
     "limit": 20,
 }
+SIGNALS = ("exact", "lexical", "semantic", "graph", "history")
 
-GITIGNORE = "index.db\nindex.db-*\ninbox/\nlogs/\n"
+GITIGNORE = "index.db\nindex.db-*\ninbox/\nlogs/\ncache/\nbackups/\n"
 
 
 class ConfigError(ValueError):
@@ -51,6 +67,15 @@ def load_config(root: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ConfigError(f"{path} must contain a JSON object")
     return _merge(DEFAULT_CONFIG, data)
+
+
+def weights_for(cfg: dict[str, Any], intent: str) -> dict[str, float]:
+    """Weights of one intent. A flat (v1) ``weights`` object applies to every intent."""
+    w = cfg.get("weights", {})
+    default = DEFAULT_CONFIG["weights"][intent]
+    flat = any(isinstance(w.get(k), (int, float)) for k in SIGNALS)  # v1: every intent
+    src = w if flat else (w.get(intent) or {})
+    return {k: float(src.get(k, default[k])) for k in SIGNALS}
 
 
 def write_default_files(root: Path) -> None:

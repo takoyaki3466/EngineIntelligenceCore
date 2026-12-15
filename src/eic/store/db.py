@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from eic.adapters.base import FileState, GraphDelta, UnitDelta
-from eic.store.schema import SCHEMA, SCHEMA_VERSION
+from eic.store.schema import REBUILT, SCHEMA, SCHEMA_VERSION
 
 FILE_PREFIX = "file:"
 
@@ -44,10 +44,32 @@ class Store:
         self.conn = sqlite3.connect(str(path))
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
+        self.rebuilt = False
+        has_meta = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+        ).fetchone()
+        if has_meta:
+            old = self.get_meta("schema_version")
+            if old is not None and old != SCHEMA_VERSION:
+                if old.isdigit() and int(old) > int(SCHEMA_VERSION):
+                    self.conn.close()
+                    raise RuntimeError(
+                        f"{path} uses schema {old}, newer than this eic ({SCHEMA_VERSION}); "
+                        "upgrade eic or delete the index"
+                    )
+                self._drop_for_rebuild()
         self.conn.executescript(SCHEMA)
-        if self.get_meta("schema_version") is None:
+        if self.get_meta("schema_version") != SCHEMA_VERSION:
             self.set_meta("schema_version", SCHEMA_VERSION)
             self.conn.commit()
+
+    def _drop_for_rebuild(self) -> None:
+        """Drop the graph and search tables and forget file states (next update rebuilds)."""
+        with self.conn:
+            for table in REBUILT:
+                self.conn.execute(f"DROP TABLE IF EXISTS {table}")
+            self.conn.execute("DELETE FROM meta WHERE key LIKE ?", (FILE_PREFIX + "%",))
+        self.rebuilt = True
 
     def close(self) -> None:
         self.conn.close()
@@ -83,7 +105,8 @@ class Store:
 
     # --- delta ------------------------------------------------------------
     def clear_graph(self) -> None:
-        for table in ("nodes", "edges", "props"):
+        # chunks_vec survives: vectors are reused by content hash after a full rebuild.
+        for table in ("nodes", "edges", "props", "search_units", "nodes_fts"):
             self.conn.execute(f"DELETE FROM {table}")
 
     def apply_delta(self, delta: GraphDelta, engine: str) -> ApplyStats:

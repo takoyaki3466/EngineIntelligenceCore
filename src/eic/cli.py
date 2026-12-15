@@ -35,10 +35,10 @@ from eic.indexer import (
 )
 from eic.logs import close_logging, get_logger, setup_logging
 from eic.output import Finding, Report, truncate
+from eic.search import context, embed, score
 from eic.store.db import Store, now_iso
 
 NOT_IMPLEMENTED = {
-    "query": "P2-P3",
     "errors": "P3",
     "feedback": "P4",
     "bench": "P4",
@@ -62,7 +62,7 @@ def _common(sub: bool) -> argparse.ArgumentParser:
         "--no-embed",
         action="store_true",
         default=d or False,
-        help="disable semantic search (always off until P2)",
+        help="disable semantic search for this command",
     )
     p.add_argument("--session", default=d, help="session id for query logs")
     p.add_argument("-v", "--verbose", action="store_true", default=d or False)
@@ -100,10 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("target", help="URI or project-relative path")
     p.add_argument("--lines", help="A:B (1-based, inclusive)")
 
-    p = subs.add_parser("query", parents=[c], help="(P2) adaptive search")
-    p.add_argument("text", nargs="*")
-    p.add_argument("--intent")
-    p.add_argument("--level")
+    p = subs.add_parser("query", parents=[c], help="adaptive search (exact/lexical/semantic/graph)")
+    p.add_argument("text", nargs="*", help="identifier, URI, error text or natural language")
+    p.add_argument("--intent", help="locate|inspect|debug|impact|search|prepare (default: guess)")
+    p.add_argument("--level", default="L1", help="L0 overview | L1 structure | L2 details")
     p = subs.add_parser("errors", parents=[c], help="(P3) deduplicated errors")
     p.add_argument("--dedup", action="store_true")
     p = subs.add_parser("feedback", parents=[c], help="(P4) explicit feedback")
@@ -142,7 +142,13 @@ def _emit(text: str) -> None:
 
 
 def _log_query(
-    store: Store, args: argparse.Namespace, route: str, ids: list[int], opened: list[int], t0: float
+    store: Store,
+    args: argparse.Namespace,
+    route: str,
+    ids: list[int],
+    opened: list[int],
+    t0: float,
+    intent: str = "",
 ) -> None:
     with store.conn:
         store.conn.execute(
@@ -151,7 +157,7 @@ def _log_query(
             "VALUES(?,?,?,?,?,0,?,'{}',?)",
             (
                 _opt(args, "session", "") or "",
-                args.command,
+                intent or args.command,
                 route,
                 json.dumps(ids),
                 json.dumps(opened),
@@ -390,6 +396,43 @@ def cmd_impact(args: argparse.Namespace, root: Path, store: Store) -> int:
     return _query(args, root, store, body, task, "graph:reverse")
 
 
+def cmd_query(args: argparse.Namespace, root: Path, store: Store) -> int:
+    text = " ".join(args.text).strip()
+    if not text:
+        raise EicError(EXIT_ARGS, "query needs text")
+    level = str(args.level or "L1").upper()
+    if level not in context.LEVELS:
+        raise EicError(EXIT_ARGS, f"--level must be L0, L1 or L2 (L3 is `eic read`), got {level}")
+    t0 = time.perf_counter()
+    no_embed = bool(_opt(args, "no_embed", False))
+    index = ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False), no_embed)
+    cfg = load_config(root)
+    broken = False
+    try:
+        backend = embed.make_backend(cfg, no_embed)
+    except embed.EmbedUnavailable as e:
+        get_logger().warning("%s", e)
+        backend, broken = None, True
+    try:
+        res = score.run_query(store.conn, root, cfg, text, args.intent, backend)
+    except ValueError as e:
+        raise EicError(EXIT_ARGS, str(e)) from e
+    if broken and res.semantic == "off":
+        res.semantic = "unavailable"
+    report, ids = context.build_report(
+        store.conn,
+        res,
+        level,
+        _limit(args, root),
+        store.get_meta("engine") or "",
+        store.get_meta("engine_version") or "",
+    )
+    report.index = index
+    _log_query(store, args, report.route, ids, [], t0, res.route.intent)
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
 def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
     t0 = time.perf_counter()
     ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
@@ -451,6 +494,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "wiring": cmd_wiring,
     "impact": cmd_impact,
     "read": cmd_read,
+    "query": cmd_query,
 }
 
 

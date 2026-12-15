@@ -1,6 +1,6 @@
-"""SQLite schema (requirements 3.1). FTS tables come in P2."""
+"""SQLite schema (requirements 3.1) plus the P2 search tables."""
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nodes (
@@ -65,10 +65,30 @@ CREATE TABLE IF NOT EXISTS query_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS search_units (
+    node_id INTEGER PRIMARY KEY,
+    unit_hash TEXT NOT NULL,
+    unit_text TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(uri, name, unit_text, tokenize='trigram');
+
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 """
 
-TABLES = ("nodes", "edges", "props", "chunks_vec", "query_logs", "meta")
+TABLES = (
+    "nodes",
+    "edges",
+    "props",
+    "chunks_vec",
+    "search_units",
+    "nodes_fts",
+    "query_logs",
+    "meta",
+)
+# Dropped and rebuilt when an older schema is opened (query_logs, meta and chunks_vec survive;
+# vectors are reused by content hash).
+REBUILT = ("nodes", "edges", "props", "search_units", "nodes_fts")

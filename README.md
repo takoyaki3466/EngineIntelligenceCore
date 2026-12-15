@@ -49,7 +49,8 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic wiring <target>` | Code <-> scene / UI / event links in both directions |
 | `eic impact <target...> \| --git [--depth N]` | Files, scenes and prefabs that depend on the targets |
 | `eic read <target> [--lines A:B]` | Source lines (refuses paths outside the project) |
-| `query`, `errors`, `feedback`, `bench`, `patch` | Planned (P2-P6); exit code 5 |
+| `eic query <text> [--intent I] [--level L0\|L1\|L2]` | Adaptive search: exact, FTS5, optional embeddings, graph |
+| `errors`, `feedback`, `bench`, `patch` | Planned (P3-P6); exit code 5 |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -112,10 +113,29 @@ flowchart LR
   `Find("X")` are `dynamic_suspect`; a missing GUID is `unresolved`. Unity and .NET APIs are
   marked `external` and not counted as unresolved.
 
+## Search (`eic query`)
+
+- **Routing**: `--intent locate|inspect|debug|impact|search|prepare`, or a guess from the text
+  (a URI -> inspect, one identifier -> locate, exception names or stack traces -> debug,
+  "impact / 影響" -> impact, "追加したい" -> prepare, anything else -> search).
+- **Signals**: E exact (URI, path, qualname, name), L FTS5 trigram over per-node unit texts
+  (signature, relations, changed props, a capped body excerpt; 1-2 character words use LIKE),
+  D embeddings (opt-in), G graph neighbours of the best seeds, H git changes / recorded errors /
+  past useful labels. Weights per intent live in `config.json` (`weights.<intent>`).
+- **Embeddings** are off by default. Turn them on in `.eic/config.json`:
+  `"embedding": {"enabled": true, "backend": "ollama", "model": "qwen3-embedding:0.6b"}`
+  (needs `ollama pull qwen3-embedding:0.6b`). Vectors are built during `update` only for units
+  whose text changed, query vectors are cached in `.eic/cache/qvec.sqlite`, and a query that an
+  exact identifier answers never calls the model. `ROUTE` ends with `semantic:on`, `off`,
+  `skipped` or `unavailable` (Ollama not reachable; the rest of the search still runs).
+- **Levels**: L0 overview (engine, subsystems, scenes, freshness), L1 nodes with confidence and
+  evidence (default), L2 adds signatures, overridden props, wiring and related errors. No level
+  prints source lines; use `eic read` for L3.
+
 ## Files created in the project
 
 `<project>/.eic/`: `index.db`, `config.json` (exclude patterns, embedding and weight
-settings), `inbox/`, `logs/eic.log`, and a `.gitignore`. EIC changes nothing else.
+settings), `inbox/`, `logs/eic.log`, `cache/` (query vectors), and a `.gitignore`. EIC changes nothing else.
 
 ## Development
 
