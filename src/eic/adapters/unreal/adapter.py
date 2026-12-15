@@ -112,6 +112,13 @@ class UnrealAdapter(EngineAdapter):
             pass
         return EngineInfo(ENGINE, version, project_root, details)
 
+    def plan_patch(self, patch_spec: Any) -> Any:
+        from eic.patch.plan import PatchUnsupported
+
+        raise PatchUnsupported(
+            "Unreal patches are not supported: .uasset/.umap are binary (edit them in the editor)"
+        )
+
     def externals(self) -> Externals:
         return Externals(set(EXTERNAL_TYPES))
 

@@ -164,9 +164,18 @@ def test_stale_and_auto_update(indexed: Path) -> None:
     assert r["index"]["status"] == "fresh"
 
 
-@pytest.mark.parametrize("cmd", ["patch"])
-def test_not_implemented_exit_5(indexed: Path, cmd: str) -> None:
-    assert eic(indexed, cmd).returncode == 5
+def test_patch_dry_run_cli(indexed: Path) -> None:
+    patch = indexed / "p.json"
+    target = "unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar"
+    op = {"op": "set_prop", "component": "HealthBar", "key": "maxValue", "value": 120}
+    patch.write_text(json.dumps({"target_uri": target, "operations": [op]}), encoding="utf-8")
+    r = eic(indexed, "patch", "p.json")
+    assert (
+        r.returncode == 0
+        and "+  maxValue: 120" in r.stdout
+        and "expected_hash: sha256:" in r.stdout
+    )
+    assert eic(indexed, "patch", "{not json").returncode == 2
 
 
 def test_limit(indexed: Path) -> None:

@@ -1,5 +1,5 @@
 # Engine Intelligence Core（EIC）P2〜P6 仕様書
-作成：2026-12-15（/code）　状態：承認済み（未着手）
+作成：2026-12-15（/code）　状態：実装済み（P2〜P6、2026-12-15）
 
 要件定義：[engine_intelligence_core.md](engine_intelligence_core.md)（全体 P0〜P6）。P0+P1 は [SPEC.md](SPEC.md)（実装済み・コミット ec4cc46）。本書は **P2〜P6** の範囲と決定事項を定める。要件定義と SPEC.md の決定は本書でも有効で、本書は範囲と実装上の決定を足す。
 
@@ -105,26 +105,26 @@ tests/
 ## 成果物チェックリスト
 | 成果物 | フェーズ | 担当 | 確かめ方 | 済 |
 |---|---|---|---|---|
-| schema v2（nodes_fts）と自動再構築 | P2 | main | test_fts.py | |
-| 意味単位テキスト・FTS 差分更新 | P2 | main | test_fts.py | |
-| Embedding（fake・ollama）・キャッシュ・省略規則 | P2 | main | test_embed.py | |
-| qwen3-embedding の実機確認 | P2 | main | `EIC_OLLAMA_TEST=1` の pytest | |
-| ルーター | P2 | main | test_router.py | |
-| スコアと順位付け | P3 | main | test_score.py | |
-| L0〜L3・標準形式・`query` | P3 | main | test_context.py・test_cli_e2e.py | |
-| エラー正規化・`errors --dedup`・Unity Editor スクリプト | P3 | main | test_errors.py | |
-| feedback・自動観測 | P4 | main | test_feedback.py | |
-| bench（A/B/C）・評価タスクセット | P4 | main | test_bench.py | |
-| tune（grid・logreg・gbdt）・回帰検証 | P4 | main | test_tune.py | |
-| inbox 取り込み・`inbox-serve` | P5 | main | test_inbox.py | |
-| Roblox アダプタ・fixture | P5 | main | test_roblox_*.py | |
-| Unreal アダプタ・fixture | P5 | main | test_unreal_*.py | |
-| エディタプラグイン 3種 | P5 | main | checker の目視・Luau 構文 | |
-| パッチ仕様・dry-run・ロック・ロールバック（Unity・Roblox） | P6 | main | test_patch_*.py | |
-| README・CHANGELOG（フェーズごと） | 各 | main | 目視 | |
-| CI に `[learn]` を入れる | P4 | main | lint_check config | |
-| lint・型 | 各 | main | lint_check.py | |
-| checker・フェーズごとのコミット | 各 | checker/main | `git diff`・`git log` | |
+| schema v2（nodes_fts）と自動再構築 | P2 | main | test_fts.py || ✓ |
+| 意味単位テキスト・FTS 差分更新 | P2 | main | test_fts.py || ✓ |
+| Embedding（fake・ollama）・キャッシュ・省略規則 | P2 | main | test_embed.py || ✓ |
+| qwen3-embedding の実機確認 | P2 | main | `EIC_OLLAMA_TEST=1` の pytest || ✓ |
+| ルーター | P2 | main | test_router.py || ✓ |
+| スコアと順位付け | P3 | main | test_score.py || ✓ |
+| L0〜L3・標準形式・`query` | P3 | main | test_context.py・test_cli_e2e.py || ✓ |
+| エラー正規化・`errors --dedup`・Unity Editor スクリプト | P3 | main | test_errors.py || ✓ |
+| feedback・自動観測 | P4 | main | test_feedback.py || ✓ |
+| bench（A/B/C）・評価タスクセット | P4 | main | test_bench.py || ✓ |
+| tune（grid・logreg・gbdt）・回帰検証 | P4 | main | test_tune.py || ✓ |
+| inbox 取り込み・`inbox-serve` | P5 | main | test_inbox.py || ✓ |
+| Roblox アダプタ・fixture | P5 | main | test_roblox_*.py || ✓ |
+| Unreal アダプタ・fixture | P5 | main | test_unreal_*.py || ✓ |
+| エディタプラグイン 3種 | P5 | main | checker の目視・Luau 構文 || ✓ |
+| パッチ仕様・dry-run・ロック・ロールバック（Unity・Roblox） | P6 | main | test_patch_*.py || ✓ |
+| README・CHANGELOG（フェーズごと） | 各 | main | 目視 || ✓ |
+| CI に `[learn]` を入れる | P4 | main | lint_check config || ✓ |
+| lint・型 | 各 | main | lint_check.py || ✓ |
+| checker・フェーズごとのコミット | 各 | checker/main | `git diff`・`git log` || ✓ |
 
 ## 独自の仮定
 - 仕様書は既存の SPEC.md（P0+P1）を上書きせず、本書を別ファイルにした（P0+P1 の記録を残すため）。
@@ -137,9 +137,19 @@ tests/
 - 問い合わせ前の更新チェックは inbox の新しいファイルも見る（既存の `stat` に追加）。
 - 命名・内部の関数の分け方・エラー文言は慣例で決める。出力は色なしの素のテキスト（既存どおり）。
 
+- （実装時）D の省略は「E=1.0 があり、かつ問い合わせが識別子1語か、intent の常用信号に D が無いとき」と解釈した。
+- （実装時）`tune` は評価タスクセットで重みを当てはめ、query_logs は H 信号（有用ラベル）にだけ使う。ゲートは実際の `run_query` を新しい重みで流し直して判定する。GBDT の重みは特徴重要度から作る。
+- （実装時）`bench` の B・C は索引の一時コピーで動かし、利用者の索引やベクトルを書き換えない。
+- （実装時）エラー件数（収束の判定）は現在のエラーファイルだけを数える（Unity エクスポーターはコンパイル開始・再生開始・5MB で `.1` へ回す）。
+- （実装時）inbox のノードは `inbox:<unit>` という source_path で保存し、プロジェクトのファイルが定義する URI と重なったものは捨てる（ファイルが優先）。Unreal の `.uasset` の根ノードは `unreal://blueprint/Game/…`（`.umap` は `unreal://level/Game/…`）とする。
+- （実装時）`inbox-serve` は 127.0.0.1 だけで待ち受け、Origin ヘッダ付き・Host が localhost 以外・Content-Length なしの要求を断る。
+- （実装時）Roblox Studio には保存イベントが無いため、プラグインはツールバーのボタン・編集が落ち着いた数秒後に送る。
+- （実装時）`patch` は既定で dry-run。`expected_hash` は対象を定義するファイルの SHA-256（ノードの content_hash も可）で、`--apply` では必須。検証は構文・対象ノードの存続・未解決参照が増えないこと。
+
 ## 未決事項
 - 実際の Unity・Roblox・Unreal プロジェクトでの性能とプラグインの動作（エンジンが手元に無いため、本実装の範囲外）。
 
 ## 変更履歴
 - 2026-12-15 作成
+- 2026-12-15 実装：P2〜P6 を実装（コミット cbd6f62・e04d283・1f1ed44・9af3980 と P6）。`tune` の不合格は終了コード 6
 - 2026-12-15 利用者の依頼で追加：`eic init --engine unity|roblox|unreal` でエンジンを選ぶ。省略時は端末なら対話で選ばせ（自動判定の結果を既定値）、端末でなければ自動判定。選んだ値を `.eic/config.json` の `engine` に保存し、索引のエンジンと食い違えば終了コード 2 で再 init を促す。roblox・unreal は P5 まで終了コード 5

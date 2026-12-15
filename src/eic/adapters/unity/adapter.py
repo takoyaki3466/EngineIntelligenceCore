@@ -6,6 +6,7 @@ import fnmatch
 import os
 import re
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from eic.adapters.base import (
     ChangeSet,
@@ -63,6 +64,16 @@ class UnityAdapter(EngineAdapter):
 
     def externals(self) -> Externals:
         return Externals(set(EXTERNAL_TYPES), dict(BUILTIN_SCRIPT_GUIDS), BUILTIN_PREFIXES)
+
+    def plan_patch(self, patch_spec: Any) -> Any:
+        from eic.adapters.unity import patch
+
+        return patch.plan(self.root, patch_spec)
+
+    def verify_patch(self, patch_result: Any) -> Any:
+        from eic.adapters.unity import patch
+
+        return patch.check(patch_result)
 
     def collect_errors(self) -> list[NormalizedError]:
         return read_unity_errors(self.root)

@@ -8,6 +8,7 @@ failed the regression gate).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
@@ -42,9 +43,7 @@ from eic.output import Finding, Report, truncate
 from eic.search import context, embed, score
 from eic.store.db import Store, now_iso
 
-NOT_IMPLEMENTED = {
-    "patch": "P6",
-}
+NOT_IMPLEMENTED: dict[str, str] = {}
 
 
 def _common(sub: bool) -> argparse.ArgumentParser:
@@ -127,10 +126,11 @@ def build_parser() -> argparse.ArgumentParser:
         "inbox-serve", parents=[c], help="localhost HTTP endpoint for editor plugins"
     )
     p.add_argument("--port", type=int, default=7781, help="port on 127.0.0.1 (default 7781)")
-    p = subs.add_parser("patch", parents=[c], help="(P6) structured patch")
-    p.add_argument("patch_file", nargs="?")
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--apply", action="store_true")
+    p = subs.add_parser("patch", parents=[c], help="structured patch (dry-run by default)")
+    p.add_argument("patch", help="patch JSON file, or inline JSON starting with {")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="show the diff and impact (default)")
+    mode.add_argument("--apply", action="store_true", help="write, verify, roll back on failure")
     return parser
 
 
@@ -762,6 +762,63 @@ def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
     return 0
 
 
+def cmd_patch(args: argparse.Namespace, root: Path, store: Store) -> int:
+    from eic.patch import runner
+    from eic.patch import spec as pspec
+    from eic.patch.plan import PatchInvalid, PatchUnsupported
+
+    t0 = time.perf_counter()
+    try:
+        spec = pspec.load(args.patch, root)
+    except pspec.PatchSpecError as e:
+        raise EicError(EXIT_ARGS, f"invalid patch: {e}") from e
+    adapter = make_adapter(store, root)
+    index = ensure_fresh(store, adapter, _opt(args, "no_update", False))
+
+    def update(st: Store, ad: Any) -> None:
+        run_update(st, ad, no_embed=True)
+
+    try:
+        res = runner.run_patch(store, adapter, spec, bool(args.apply), update)
+    except LookupError as e:
+        raise EicError(EXIT_NOT_FOUND, str(e)) from e
+    except PatchUnsupported as e:
+        raise EicError(EXIT_NOT_IMPL, str(e)) from e
+    except PatchInvalid as e:
+        raise EicError(EXIT_ARGS, f"patch does not fit the project: {e}") from e
+    except runner.PatchRejected as e:
+        raise EicError(EXIT_REJECTED, f"patch rejected: {e}") from e
+    except OutsideRootError as e:
+        raise EicError(EXIT_ARGS, f"patch touches a path outside the project: {e}") from e
+    mode = "apply" if args.apply else "dry-run"
+    report = Report(f"patch {spec.target_uri}", f"patch:{mode}")
+    report.summary = [
+        f"lock_file: {res.lock_file}",
+        f"expected_hash: sha256:{res.current_hash}"
+        + (" (before the patch)" if res.applied else ""),
+        *res.notes,
+    ]
+    if res.applied:
+        report.summary.append(f"applied; backup: {res.backup}")
+        with contextlib.suppress(OSError, OutsideRootError):
+            report.summary.append(f"now: sha256:{runner.file_hash(root, res.lock_file)}")
+    else:
+        report.next.append("apply with --apply (expected_hash above goes into the patch)")
+    report.findings = [Finding("impact", u, "") for u in res.impact]
+    report.index = _index_info(store, index["status"]) if res.applied else index
+    if res.target_id is not None:  # an applied patch promotes the target (L3 observation)
+        opened = [res.target_id] if res.applied else []
+        _log_query(store, args, f"patch:{mode}", [res.target_id], opened, t0, "patch")
+    if _opt(args, "json", False):
+        d = report.to_dict()
+        d["diff"] = res.diff
+        d["applied"] = res.applied
+        _emit(json.dumps(d, ensure_ascii=False, indent=1))
+    else:
+        _emit(report.to_text() + "\n\nDIFF:\n" + ("\n".join(res.diff) or "(no change)"))
+    return 0
+
+
 def cmd_inbox_serve(args: argparse.Namespace, root: Path, store: Store) -> int:
     from eic import inbox_server
 
@@ -800,6 +857,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "bench": cmd_bench,
     "tune": cmd_tune,
     "inbox-serve": cmd_inbox_serve,
+    "patch": cmd_patch,
 }
 
 

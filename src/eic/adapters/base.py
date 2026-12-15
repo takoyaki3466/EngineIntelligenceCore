@@ -212,7 +212,7 @@ class EngineAdapter(ABC):
 
         return read_errors_jsonl(self.root / ".eic" / "errors.jsonl")
 
-    def plan_patch(self, patch_spec: dict[str, Any]) -> Any:
+    def plan_patch(self, patch_spec: Any) -> Any:
         """P6."""
         raise NotImplementedPhase("plan_patch is planned for P6")
 

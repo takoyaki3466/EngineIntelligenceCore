@@ -378,6 +378,17 @@ class RobloxAdapter(EngineAdapter):
                 off = max(0, it.source_line - 1)
                 self._luau(unit, lf, uri, ud, unit, off, unit, prefix=f"{it.path}/")
 
+    # --- patches (P6) -------------------------------------------------------
+    def plan_patch(self, patch_spec: Any) -> Any:
+        from eic.adapters.roblox import patch
+
+        return patch.plan(self.root, patch_spec)
+
+    def verify_patch(self, patch_result: Any) -> Any:
+        from eic.adapters.roblox import patch
+
+        return patch.check(patch_result)
+
     # --- errors -------------------------------------------------------------
     def collect_errors(self) -> list[NormalizedError]:
         """``.eic/errors.jsonl`` (written by ``eic inbox-serve``); ``Script.Path:12:`` in a

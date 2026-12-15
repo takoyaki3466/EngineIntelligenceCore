@@ -20,6 +20,10 @@
   `.rbxlx`, RemoteEvent wiring, Studio error mapping) and Studio plugin; Unreal adapter
   (macro-aware tree-sitter-cpp, asset paths, binary assets unindexed until exported, Saved/Logs
   errors) and the `EicExporter` editor plugin; `scene-map` lists any adapter's scene assets.
+- P6: `eic patch` with structured patch JSON (dry run by default: diff, impact, lock hash),
+  optimistic lock on `expected_hash`, backups in `.eic/backups/`, syntax and index checks with
+  automatic rollback (exit 6); Unity `set_prop` / `bind_event`, Roblox `set_prop` /
+  `set_attribute`; Unreal answers "not supported" (exit 5).
 
 ## 0.1.0 - 2026-12-15
 ### Added

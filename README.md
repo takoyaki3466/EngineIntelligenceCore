@@ -55,7 +55,7 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic bench [--suite FILE] [--config A,B,C]` | A grep+read baseline vs B structure index vs C embeddings+learned weights |
 | `eic tune [--suite FILE] [--method grid\|logreg\|gbdt] [--apply]` | Fit per-intent weights; written only if no suite task regresses |
 | `eic inbox-serve [--port 7781]` | Localhost HTTP endpoint (`POST /delta`, `POST /errors`) for the Roblox Studio plugin |
-| `patch` | Planned (P6); exit code 5 |
+| `eic patch <file\|json> [--dry-run\|--apply]` | Structured patch by node URI: diff, impact and lock hash (default dry run), or apply with backup, verification and rollback |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -187,10 +187,34 @@ SPEC_P2-P6.md). They are applied on the next update or query, after the project 
 file already defines is kept from the file), then moved to `inbox/done/` and replayed after a
 full rebuild. A record with `"deleted": true` removes its unit.
 
+## Patches (`eic patch`)
+
+```json
+{"target_uri": "unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar",
+ "expected_hash": "sha256:<from the dry run>",
+ "operations": [{"op": "set_prop", "component": "HealthBar", "key": "maxValue", "value": 150}]}
+```
+
+- Unity: `set_prop` (a one-line top-level field of a component in a scene, prefab or asset)
+  and `bind_event` (`{"op": "bind_event", "component": "Button", "source": "m_OnClick",
+  "target_uri": "<method URI>"}` appends a void persistent call; `target_component` picks the
+  receiving component when there are several). Prefab-instance overrides are not patched.
+- Roblox: `set_prop` / `set_attribute` on the JSON that defines the instance: the script's
+  `*.meta.json` (created if missing), a `*.model.json` node, or the project tree
+  (`$properties` / `$attributes`). `.rbxlx` and Studio-exported instances are not patched.
+- Unreal: not supported (exit 5).
+
+The dry run (default) prints the diff, the dependents of the target and `expected_hash` (the
+SHA-256 of the file that defines the target, also accepted: the node's `content_hash`).
+`--apply` needs that hash and refuses with exit 6 when the file changed meanwhile. It checks
+the new text's syntax, saves the old files to `.eic/backups/<time>/`, writes, updates the
+index, and rolls back (exit 6) if the target disappeared or unresolved references increased.
+
 ## Files created in the project
 
 `<project>/.eic/`: `index.db`, `config.json` (exclude patterns, embedding and weight
-settings), `inbox/`, `logs/eic.log`, `cache/` (query vectors), and a `.gitignore`. EIC changes nothing else.
+settings), `inbox/`, `logs/eic.log`, `cache/` (query vectors), `backups/` (patch snapshots), and a
+`.gitignore`. EIC changes project files only through `eic patch --apply`.
 
 ## Development
 
