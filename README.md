@@ -14,7 +14,7 @@ the scope of this release is in [SPEC.md](SPEC.md).
 Requires Python 3.12+.
 
 ```powershell
-pip install -e ".[dev]"
+pip install -e ".[dev,learn]"
 eic --help
 ```
 
@@ -51,7 +51,10 @@ Before each query EIC checks file timestamps and updates the index if something 
 | `eic read <target> [--lines A:B]` | Source lines (refuses paths outside the project) |
 | `eic query <text> [--intent I] [--level L0\|L1\|L2]` | Adaptive search: exact, FTS5, optional embeddings, graph |
 | `eic errors [--dedup]` | Compile and runtime errors; `--dedup` groups them (count, first, last, related nodes) |
-| `feedback`, `bench`, `patch` | Planned (P4-P6); exit code 5 |
+| `eic feedback --session ID --useful URI... [--failed]` / `--summary` | Label a session; `--summary` shows L3 promotion, retry and error-convergence rates |
+| `eic bench [--suite FILE] [--config A,B,C]` | A grep+read baseline vs B structure index vs C embeddings+learned weights |
+| `eic tune [--suite FILE] [--method grid\|logreg\|gbdt] [--apply]` | Fit per-intent weights; written only if no suite task regresses |
+| `patch` | Planned (P6); exit code 5 |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -133,6 +136,21 @@ flowchart LR
   evidence (default), L2 adds signatures, overridden props, wiring and related errors. No level
   prints source lines; use `eic read` for L3.
 
+## Feedback, benchmark and tuning
+
+- Every command writes one `query_logs` row (intent, route, returned node ids, latency; never the
+  query text or source). Automatically observed per `--session`: L3 promotion (a returned node
+  later opened by `read`), retries (another query within 60 s) and error convergence (fewer
+  errors after a `debug` query). `eic feedback` adds explicit useful / failed labels, which also
+  feed the history signal.
+- A suite is JSONL: `{"id", "text", "intent"?, "expected": [uri...], "category"}` (default
+  `.eic/bench.jsonl`; `tests/bench/unity_min.jsonl` is an example). `bench` reports success
+  rate, approximate tokens (4 ASCII characters or 1 non-ASCII character = 1), searches, retries,
+  latency and index time; C is `skipped` when embeddings cannot be reached.
+- `tune` needs `pip install -e ".[learn]"` (scikit-learn) for `logreg` / `gbdt`; `grid` needs
+  nothing. `--apply` updates `weights` in `config.json` only when no task that succeeded before
+  fails and the success rate does not drop.
+
 ## Errors
 
 Unity: copy `plugins/unity/Editor/EicErrorExporter.cs` into any `Editor/` folder of the project.
@@ -150,7 +168,7 @@ settings), `inbox/`, `logs/eic.log`, `cache/` (query vectors), and a `.gitignore
 ## Development
 
 ```powershell
-pip install -e ".[dev]"
+pip install -e ".[dev,learn]"
 ruff check src tests
 mypy
 pytest -q

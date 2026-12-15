@@ -1,7 +1,8 @@
 """``eic`` command line: argparse, common options and exit codes.
 
 Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
-5 command not implemented yet.
+5 command not implemented yet, 6 rejected (patch refused or rolled back, or tuned weights
+failed the regression gate).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from eic.indexer import (
     EXIT_NO_INDEX,
     EXIT_NOT_FOUND,
     EXIT_NOT_IMPL,
+    EXIT_REJECTED,
     EicError,
     ensure_fresh,
     find_root,
@@ -34,14 +36,13 @@ from eic.indexer import (
     open_store,
     run_update,
 )
+from eic.learn import bench, feedback, tune
 from eic.logs import close_logging, get_logger, setup_logging
 from eic.output import Finding, Report, truncate
 from eic.search import context, embed, score
 from eic.store.db import Store, now_iso
 
 NOT_IMPLEMENTED = {
-    "feedback": "P4",
-    "bench": "P4",
     "patch": "P6",
 }
 
@@ -111,11 +112,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--level", default="L1", help="L0 overview | L1 structure | L2 details")
     p = subs.add_parser("errors", parents=[c], help="compile and runtime errors")
     p.add_argument("--dedup", action="store_true", help="one entry per error (count, first, last)")
-    p = subs.add_parser("feedback", parents=[c], help="(P4) explicit feedback")
-    p.add_argument("--useful", nargs="*")
-    p.add_argument("--failed", action="store_true")
-    p = subs.add_parser("bench", parents=[c], help="(P4) A/B/C benchmark")
-    p.add_argument("--suite")
+    p = subs.add_parser("feedback", parents=[c], help="label a session's results")
+    p.add_argument("--useful", nargs="*", default=[], help="URIs that helped")
+    p.add_argument("--failed", action="store_true", help="the session did not solve the task")
+    p.add_argument("--summary", action="store_true", help="show L3 promotion / retry / errors")
+    p = subs.add_parser("bench", parents=[c], help="A/B/C benchmark over a task suite")
+    p.add_argument("--suite", help="JSONL task suite (default: .eic/bench.jsonl)")
+    p.add_argument("--config", default="A,B,C", help="configurations to run (default A,B,C)")
+    p = subs.add_parser("tune", parents=[c], help="fit search weights offline")
+    p.add_argument("--suite", help="JSONL task suite (default: .eic/bench.jsonl)")
+    p.add_argument("--method", default="grid", help="grid | logreg | gbdt (default grid)")
+    p.add_argument("--apply", action="store_true", help="write the weights if they pass")
     p = subs.add_parser("patch", parents=[c], help="(P6) structured patch")
     p.add_argument("patch_file", nargs="?")
     p.add_argument("--dry-run", action="store_true")
@@ -154,22 +161,38 @@ def _log_query(
     opened: list[int],
     t0: float,
     intent: str = "",
+    observed: dict[str, Any] | None = None,
 ) -> None:
+    """One query_logs row (no query text or source), plus the automatic observations:
+    retries, and L3 promotion of earlier results when ``read``/``patch`` opens them."""
+    session = _opt(args, "session", "") or ""
+    intent = intent or args.command
+    ts = now_iso()
     with store.conn:
+        retried = feedback.is_retry(store.conn, session, intent, ts)
+        if opened and intent in ("read", "patch"):
+            feedback.mark_opened(store.conn, session, opened)
         store.conn.execute(
             "INSERT INTO query_logs(session_id, intent, route_used, returned_ids_json, "
             "l3_opened_ids_json, retried, latency_ms, feedback_json, created_at) "
-            "VALUES(?,?,?,?,?,0,?,'{}',?)",
+            "VALUES(?,?,?,?,?,?,?,?,?)",
             (
-                _opt(args, "session", "") or "",
-                intent or args.command,
+                session,
+                intent,
                 route,
                 json.dumps(ids),
                 json.dumps(opened),
+                int(retried),
                 round((time.perf_counter() - t0) * 1000, 2),
-                now_iso(),
+                json.dumps(observed or {}),
+                ts,
             ),
         )
+
+
+def _error_count(store: Store, root: Path) -> int:
+    """Errors in the current error file only (not the rotated ``.1``): the P4 metric."""
+    return make_adapter(store, root).current_error_count()
 
 
 def _ids_for(store: Store, findings: list[Finding]) -> list[int]:
@@ -456,7 +479,8 @@ def cmd_query(args: argparse.Namespace, root: Path, store: Store) -> int:
         store.get_meta("engine_version") or "",
     )
     report.index = index
-    _log_query(store, args, report.route, ids, [], t0, res.route.intent)
+    obs = {"error_count": _error_count(store, root)} if res.route.intent == "debug" else None
+    _log_query(store, args, report.route, ids, [], t0, res.route.intent, obs)
     _emit(report.render(_opt(args, "json", False)))
     return 0
 
@@ -522,9 +546,153 @@ def cmd_errors(args: argparse.Namespace, root: Path, store: Store) -> int:
         )
     report.findings = truncate(report.findings, _limit(args, root), report)
     report.index = index
-    _log_query(store, args, report.route, _ids_for(store, report.findings), [], t0, "errors")
+    _log_query(
+        store,
+        args,
+        report.route,
+        _ids_for(store, report.findings),
+        [],
+        t0,
+        "errors",
+        {"error_count": _error_count(store, root)},
+    )
     _emit(report.render(_opt(args, "json", False)))
     return 0
+
+
+def cmd_feedback(args: argparse.Namespace, root: Path, store: Store) -> int:
+    session = _opt(args, "session", "") or ""
+    if args.summary:
+        report = Report("feedback --summary", "query_logs")
+        stats = feedback.summary(store.conn, session)
+        report.summary = [f"{k}: {v}" for k, v in stats.items()]
+        _emit(report.render(_opt(args, "json", False)))
+        return 0
+    if not session:
+        raise EicError(EXIT_ARGS, "feedback needs --session ID (or --summary)")
+    if not args.useful and not args.failed:
+        raise EicError(EXIT_ARGS, "feedback needs --useful URI... and/or --failed")
+    with store.conn:
+        fb = feedback.record(store.conn, session, list(args.useful), bool(args.failed))
+    report = Report(f"feedback --session {session}", "query_logs")
+    known = [u for u in args.useful if q.find_nodes(store.conn, u)]
+    report.findings = [Finding("useful", u) for u in known]
+    unknown = sorted(set(args.useful) - set(known))
+    if unknown:
+        report.next.append("not in the index (kept as given): " + ", ".join(unknown[:10]))
+    report.summary = [f"failed: {fb['failed']}", f"useful: {len(args.useful)}"]
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _suite(args: argparse.Namespace, root: Path) -> list[bench.Task]:
+    path = Path(args.suite) if args.suite else root / ".eic" / "bench.jsonl"
+    if not path.is_file():
+        raise EicError(EXIT_NOT_FOUND, f"no task suite at {path} (use --suite)")
+    try:
+        tasks = bench.load_suite(path)
+    except ValueError as e:
+        raise EicError(EXIT_ARGS, str(e)) from e
+    if not tasks:
+        raise EicError(EXIT_ARGS, f"{path} has no tasks")
+    return tasks
+
+
+def _table(rows: list[dict[str, Any]]) -> list[str]:
+    cols: list[str] = []
+    for r in rows:
+        cols += [k for k in r if k not in cols]
+    widths = {c: max(len(c), *(len(str(r.get(c, ""))) for r in rows)) for c in cols}
+    out = ["  ".join(c.ljust(widths[c]) for c in cols)]
+    out += ["  ".join(str(r.get(c, "")).ljust(widths[c]) for c in cols) for r in rows]
+    return out
+
+
+def cmd_bench(args: argparse.Namespace, root: Path, store: Store) -> int:
+    tasks = _suite(args, root)
+    configs = tuple(c.strip().upper() for c in str(args.config).split(",") if c.strip())
+    if not configs or any(c not in bench.CONFIGS for c in configs):
+        raise EicError(EXIT_ARGS, f"--config must list A, B and/or C, got {args.config!r}")
+    k = int(_opt(args, "limit", 5))
+    results = bench.run_bench(
+        store, make_adapter(store, root), load_config(root), tasks, configs, k
+    )
+    rows = [r.row() for r in results]
+    if _opt(args, "json", False):
+        data = {
+            "task": "bench",
+            "tasks": len(tasks),
+            "top_k": k,
+            "note": bench.TOKEN_NOTE,
+            "results": rows,
+            "by_category": {r.name: r.by_category() for r in results if r.tasks},
+        }
+        _emit(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    lines = [f"TASK: bench ({len(tasks)} tasks, top {k})", f"NOTE: {bench.TOKEN_NOTE}", ""]
+    lines += _table(rows)
+    for r in results:
+        if r.tasks:
+            cats = ", ".join(f"{c} {v:.0%}" for c, v in r.by_category().items())
+            lines.append(f"{r.name} by category: {cats}")
+    _emit("\n".join(lines))
+    return 0
+
+
+def cmd_tune(args: argparse.Namespace, root: Path, store: Store) -> int:
+    tasks = _suite(args, root)
+    ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False), True)
+    k = int(_opt(args, "limit", 5))
+    cfg = load_config(root)
+    try:
+        backend = embed.make_backend(cfg, bool(_opt(args, "no_embed", False)))
+    except embed.EmbedUnavailable:
+        backend = None
+    try:
+        res = tune.tune(store.conn, root, cfg, tasks, str(args.method), k, backend)
+    except tune.TuneError as e:
+        raise EicError(EXIT_ARGS, str(e)) from e
+    if args.apply and res.accepted and res.changed:
+        tune.apply_weights(root, res.weights)
+        res.applied = True
+    data = {
+        "task": f"tune --method {res.method}",
+        "top_k": k,
+        "base_success": res.base_success,
+        "new_success": res.new_success,
+        "regression": "pass" if res.accepted else "fail",
+        "lost": res.lost,
+        "gained": res.gained,
+        "applied": res.applied,
+        "changed": res.changed,
+        "notes": res.notes,
+        "weights": res.weights,
+    }
+    code = EXIT_REJECTED if args.apply and not res.accepted else 0
+    if _opt(args, "json", False):
+        _emit(json.dumps(data, ensure_ascii=False, indent=2))
+        return code
+    lines = [
+        f"TASK: tune --method {res.method} ({len(tasks)} tasks, top {k})",
+        f"success: {res.base_success:.3f} -> {res.new_success:.3f}",
+        f"regression: {data['regression']}"
+        + (f" (lost: {', '.join(res.lost)})" if res.lost else ""),
+        "applied: "
+        + (
+            "yes (.eic/config.json weights)"
+            if res.applied
+            else "no (unchanged)"
+            if args.apply and res.accepted
+            else "no"
+        ),
+        *[f"note: {n}" for n in res.notes],
+        "",
+    ]
+    lines += _table([{"intent": i, **w} for i, w in res.weights.items()])
+    if not args.apply and res.accepted and res.changed:
+        lines += ["", "NEXT:", "- eic tune --apply (write these weights)"]
+    _emit("\n".join(lines))
+    return code
 
 
 def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
@@ -567,7 +735,7 @@ def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
         raise EicError(EXIT_ARGS, str(e)) from e
     except FileNotFoundError as e:
         raise EicError(EXIT_NOT_FOUND, f"no node or file matches {args.target!r}") from e
-    _log_query(store, args, "l3", opened, opened, t0)
+    _log_query(store, args, "l3", opened, opened, t0, "read")
     if _opt(args, "json", False):
         _emit(
             json.dumps(
@@ -600,6 +768,9 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "read": cmd_read,
     "query": cmd_query,
     "errors": cmd_errors,
+    "feedback": cmd_feedback,
+    "bench": cmd_bench,
+    "tune": cmd_tune,
 }
 
 

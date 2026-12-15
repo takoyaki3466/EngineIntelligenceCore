@@ -164,7 +164,7 @@ def test_stale_and_auto_update(indexed: Path) -> None:
     assert r["index"]["status"] == "fresh"
 
 
-@pytest.mark.parametrize("cmd", ["feedback", "bench", "patch"])
+@pytest.mark.parametrize("cmd", ["patch"])
 def test_not_implemented_exit_5(indexed: Path, cmd: str) -> None:
     assert eic(indexed, cmd).returncode == 5
 

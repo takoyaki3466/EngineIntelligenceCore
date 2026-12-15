@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -199,6 +200,12 @@ class EngineAdapter(ABC):
         d = self.root / ".eic"
         return [d / "errors.jsonl", d / "errors.jsonl.1"]
 
+    def current_error_count(self) -> int:
+        """Occurrences in the current error log only (rotated history excluded)."""
+        from eic.errors import read_errors_jsonl
+
+        return sum(e.count for e in read_errors_jsonl(self.root / ".eic" / "errors.jsonl"))
+
     def collect_errors(self) -> list[NormalizedError]:
         """Read errors from ``.eic/errors.jsonl`` (one JSON object per line)."""
         from eic.errors import read_errors_jsonl
@@ -271,12 +278,14 @@ def group_changes(
     since: dict[str, FileState],
     now: dict[str, FileState],
     full: bool,
+    unit_fn: Callable[[str], str] | None = None,
 ) -> ChangeSet:
-    """Build a ChangeSet from per-unit file lists and old/new file states."""
+    """Build a ChangeSet from per-unit file lists and old/new file states. ``unit_fn`` maps
+    a previously seen file to its unit (default: ``X.meta`` belongs to ``X``)."""
     cs = ChangeSet(state=now, full=full)
     old_units: dict[str, list[str]] = {}
     for rel in since:
-        old_units.setdefault(unit_of(rel), []).append(rel)
+        old_units.setdefault((unit_fn or unit_of)(rel), []).append(rel)
     for unit, files in sorted(unit_files.items()):
         old_files = old_units.get(unit)
         if full or not old_files:

@@ -28,6 +28,7 @@ class EicError(Exception):
 
 DOWN_RETRY_S = 300
 EXIT_OK, EXIT_INTERNAL, EXIT_ARGS, EXIT_NO_INDEX, EXIT_NOT_FOUND, EXIT_NOT_IMPL = range(6)
+EXIT_REJECTED = 6  # patch refused / rolled back, or tuned weights failed the regression gate
 
 
 @dataclass

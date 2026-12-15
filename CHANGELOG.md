@@ -11,6 +11,10 @@
 - P3: E/L/D/G/H scoring with per-intent weights, L0-L2 context levels (no source lines),
   error normalisation and de-duplication into `kind=error` nodes, `eic errors [--dedup]`,
   Unity Editor exporter `plugins/unity/Editor/EicErrorExporter.cs`.
+- P4: observed proxies in `query_logs` (L3 promotion, retries, error convergence),
+  `eic feedback [--summary]`, `eic bench` (A/B/C, approximate tokens), new `eic tune`
+  (grid / logistic regression / GBDT, regression gate before `--apply`), optional `[learn]`
+  extra, 22-task suite `tests/bench/unity_min.jsonl`.
 
 ## 0.1.0 - 2026-12-15
 ### Added

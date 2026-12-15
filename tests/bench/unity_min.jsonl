@@ -1,0 +1,22 @@
+{"id": "u01", "text": "PlayerController", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController"], "category": "locate"}
+{"id": "u02", "text": "HealthBar.SetValue", "expected": ["unity://script/Assets/Scripts/HealthBar.cs::HealthBar.SetValue"], "category": "locate"}
+{"id": "u03", "text": "ShowGameOver", "expected": ["unity://script/Assets/Scripts/GameOverUI.cs::GameOverUI.ShowGameOver"], "category": "locate"}
+{"id": "u04", "text": "IRefreshable", "expected": ["unity://script/Assets/Scripts/IRefreshable.cs::IRefreshable"], "category": "locate"}
+{"id": "u05", "text": "RefreshAll", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController.RefreshAll"], "category": "locate"}
+{"id": "u06", "text": "unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar", "expected": ["unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar"], "category": "inspect"}
+{"id": "u07", "text": "Canvas/RetryButton", "expected": ["unity://scene/Assets/Scenes/Main.unity::Canvas/RetryButton"], "category": "inspect"}
+{"id": "u08", "text": "player move speed setting", "expected": ["unity://scene/Assets/Scenes/Main.unity::Player", "unity://prefab/Assets/Prefabs/Player.prefab::Player#PlayerController"], "category": "search"}
+{"id": "u09", "text": "where is damage applied to the player", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController.ApplyDamage"], "category": "search"}
+{"id": "u10", "text": "health bar value clamp", "expected": ["unity://script/Assets/Scripts/HealthBar.cs::HealthBar.SetValue"], "category": "search"}
+{"id": "u11", "text": "game over screen", "expected": ["unity://script/Assets/Scripts/GameOverUI.cs::GameOverUI.ShowGameOver", "unity://scene/Assets/Scenes/Main.unity::Canvas/GameOverPanel"], "category": "search"}
+{"id": "u12", "text": "retry button click handler", "expected": ["unity://scene/Assets/Scenes/Main.unity::Canvas/RetryButton#Button", "unity://scene/Assets/Scenes/Main.unity::Canvas/RetryButton"], "category": "search"}
+{"id": "u13", "text": "what happens when the player dies OnDeath", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController.OnDeath"], "category": "search"}
+{"id": "u14", "text": "refresh all refreshables", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController.RefreshAll"], "category": "search"}
+{"id": "u15", "text": "NullReferenceException in ApplyDamage healthBar", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController.ApplyDamage"], "category": "debug"}
+{"id": "u16", "text": "game over UI does not show error", "expected": ["unity://script/Assets/Scripts/GameOverUI.cs::GameOverUI.ShowGameOver", "unity://script/Assets/Scripts/PlayerController.cs::PlayerController.OnDeath"], "category": "debug"}
+{"id": "u17", "text": "health bar not updating bug", "expected": ["unity://script/Assets/Scripts/HealthBar.cs::HealthBar.SetValue"], "category": "debug"}
+{"id": "u18", "text": "what is affected by HealthBar", "expected": ["unity://scene/Assets/Scenes/Main.unity::Canvas/HUD/HealthBar#HealthBar", "unity://script/Assets/Scripts/PlayerController.cs::PlayerController.ApplyDamage"], "category": "impact"}
+{"id": "u19", "text": "impact of changing IRefreshable", "expected": ["unity://script/Assets/Scripts/HealthBar.cs::HealthBar", "unity://script/Assets/Scripts/GameOverUI.cs::GameOverUI"], "category": "impact"}
+{"id": "u20", "text": "who uses GameOverUI", "expected": ["unity://scene/Assets/Scenes/Main.unity::Canvas/GameOverPanel#GameOverUI", "unity://script/Assets/Scripts/PlayerController.cs::PlayerController.OnDeath"], "category": "impact"}
+{"id": "u21", "text": "want to add a jump to PlayerController", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController"], "category": "prepare"}
+{"id": "u22", "text": "before changing maxHealth", "expected": ["unity://script/Assets/Scripts/PlayerController.cs::PlayerController", "unity://prefab/Assets/Prefabs/Player.prefab::Player#PlayerController"], "category": "prepare"}

@@ -1,7 +1,8 @@
 // EIC error exporter (Unity Editor only). Put this file under any Editor/ folder.
 // Appends compile errors and runtime errors/exceptions/asserts/warnings to
 // <project>/.eic/errors.jsonl (one JSON object per line) for `eic errors --dedup`.
-// When it passes 5 MB it is moved to errors.jsonl.1 (EIC reads both).
+// On each recompile / Play (and past 5 MB) it is moved to errors.jsonl.1 (EIC reads both;
+// the current file alone is the error count used for the convergence metric).
 // The file is only written when <project>/.eic/ exists (i.e. after `eic init`).
 // Not verified inside the Unity Editor by the EIC test suite.
 #if UNITY_EDITOR
@@ -29,6 +30,35 @@ namespace Eic.Editor
             Application.logMessageReceivedThreaded += OnLog;
             CompilationPipeline.assemblyCompilationFinished -= OnCompiled;
             CompilationPipeline.assemblyCompilationFinished += OnCompiled;
+            CompilationPipeline.compilationStarted -= OnCompileStart;
+            CompilationPipeline.compilationStarted += OnCompileStart;
+            EditorApplication.playModeStateChanged -= OnPlayMode;
+            EditorApplication.playModeStateChanged += OnPlayMode;
+        }
+
+        // Like "Clear on Play / Recompile" in the Console: the current log starts empty and the
+        // previous one becomes errors.jsonl.1 (EIC still reads it as history).
+        static void OnCompileStart(object _) { Rotate(); }
+
+        static void OnPlayMode(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.ExitingEditMode) Rotate();
+        }
+
+        static void Rotate()
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    if (File.Exists(OutPath)) File.Copy(OutPath, OutPath + ".1", true);
+                    if (File.Exists(OutPath)) File.Delete(OutPath);
+                }
+            }
+            catch (Exception)
+            {
+                // keep logging even if the rotation failed
+            }
         }
 
         static void OnLog(string condition, string stackTrace, LogType type)

@@ -67,6 +67,9 @@ class UnityAdapter(EngineAdapter):
     def collect_errors(self) -> list[NormalizedError]:
         return read_unity_errors(self.root)
 
+    def current_error_count(self) -> int:
+        return sum(e.count for e in read_unity_errors(self.root, current_only=True))
+
     # --- scanning -----------------------------------------------------------
     def _files(self) -> list[str]:
         exclude = list(load_config(self.root).get("exclude", []))

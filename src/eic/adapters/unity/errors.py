@@ -14,8 +14,10 @@ from eic.errors import read_errors_jsonl
 IGNORED_KINDS = {"log"}
 
 
-def read_unity_errors(root: Path) -> list[NormalizedError]:
-    """Errors exported by the Unity Editor script."""
+def read_unity_errors(root: Path, current_only: bool = False) -> list[NormalizedError]:
+    """Errors exported by the Unity Editor script (``current_only``: since the last
+    compile / play-mode start, when the script moves the log to ``errors.jsonl.1``)."""
     d = root / ".eic"
-    occ = read_errors_jsonl(d / "errors.jsonl.1") + read_errors_jsonl(d / "errors.jsonl")
+    occ = [] if current_only else read_errors_jsonl(d / "errors.jsonl.1")
+    occ += read_errors_jsonl(d / "errors.jsonl")
     return [e for e in occ if e.kind.lower() not in IGNORED_KINDS]
