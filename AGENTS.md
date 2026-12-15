@@ -7,6 +7,7 @@
 - `README.md`・`CHANGELOG.md`・`LICENSE`（MIT）・`pyproject.toml`
 - `engine_intelligence_core.md` : 全体の要件定義（P0〜P6）
 - `SPEC.md` : 今回の実装範囲（P0+P1 Unity 縦串）の仕様書。予定構成は SPEC.md の「フォルダ構成」
+- `SPEC_P2-P6.md` : P2〜P6（検索・順位付け・学習・Roblox/Unreal・パッチ）の仕様書。追加する構成は同書の「フォルダ構成」
 
 ## Operating Rules
 1. 大きなファイル操作・ログ解析・一括変換は直接読まず、Pythonスクリプトを作成して実行結果の要約のみを確認すること。
