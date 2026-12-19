@@ -1,3 +1,3 @@
 """Engine Intelligence Core: a SQLite graph index of game-engine projects for AI agents."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

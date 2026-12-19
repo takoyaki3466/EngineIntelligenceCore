@@ -8,24 +8,23 @@ scene files. Every answer says how sure it is: `confirmed`, `likely`, `guess`,
 `dynamic_suspect`, `unindexed` or `unresolved`.
 
 Engines: **Unity** (C#, scenes, prefabs, GUIDs), **Roblox** (Rojo projects, Luau, `.rbxlx`) and
-**Unreal** (C++ with UE macros, `.uproject`, binary assets through an editor export). Design and specs are in [docs/](docs/README.md)
-(overall plan: [docs/spec/design.md](docs/spec/design.md), current work: [docs/SPEC.md](docs/SPEC.md)).
+**Unreal** (C++ with UE macros, `.uproject`, binary assets through an editor export). Measured token savings:
+[docs/reports/token_savings.md](docs/reports/token_savings.md).
 
 ## Install
 
-Requires Python 3.12+.
+Get this repository (`git clone` it if you want `/update_Engine` to work; a zip also works),
+then give your AI coding agent (Claude Code, Codex CLI, Gemini CLI, ...) the folder and
+[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md), for example:
 
-```powershell
-pip install -e ".[dev,learn]"
-eic model pull          # llama-server (Vulkan + CPU builds) and the embedding model, ~700 MB
-eic embed status
-eic --help
-```
+> Install the tool in `C:\tools\engine_intelligence_core` following its INSTALL_FOR_AGENTS.md.
 
-`python -m eic` works the same way. `eic model pull` downloads a pinned llama.cpp build
-(b13516) into `runtime/` and `Qwen3-Embedding-0.6B-Q8_0.gguf` into `models/` of this folder
-(override with `EIC_HOME`) and checks their SHA256; `eic init` does it by itself when they are
-missing. Use `--no-embed` on any command to run without embeddings.
+The agent asks you once (about 700 MB will be downloaded) and then does everything else: it
+checks Python 3.12+, installs EIC, runs `eic setup` (downloads a pinned llama.cpp server and
+the `Qwen3-Embedding-0.6B` model, checks their SHA256, starts the server on 127.0.0.1 and
+embeds a test sentence), registers the four skills in its own skill folder and adds one line
+about EIC to the AGENTS.md of its working folder. When it reports `embeddings work`, semantic
+search is ready; start a new agent session if the skills do not appear yet.
 
 ## Quick start (Unity)
 
@@ -46,27 +45,16 @@ Before each query EIC checks file timestamps and updates the index if something 
 
 ## Use from AI agents (skills)
 
-EIC ships four skills for Claude Code, Codex CLI and Gemini CLI in [skills/](skills/).
-
-**Install with an agent.** Unpack or clone this repository, then give your agent the folder and
-[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md), for example:
-
-> Install the tool in `C:\tools\engine_intelligence_core` following its INSTALL_FOR_AGENTS.md.
-
-The agent checks Python, runs `pip install -e`, copies the skills into its own skill folder
-(`~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/skills/` or a Gemini custom command) and adds
-one line about EIC to the AGENTS.md of its working folder. Use `git clone` (not a zip) if you
-want `/update_Engine` to work.
+EIC ships four skills for Claude Code, Codex CLI and Gemini CLI in [skills/](skills/); the
+install request above registers them (`~/.claude/skills/`, `~/.codex/skills/`,
+`~/.gemini/skills/` or a Gemini custom command).
 
 | Skill | What it does |
 |---|---|
 | `/init_EngineCore` | In a game project: detect the engine (or ask), `eic init`, and add a line to the project's AGENTS.md (`eic agents-md`) so agents ask EIC before reading scenes |
-| `/update_Engine` | `eic self-update --check`; if the `pyproject.toml` version on GitHub is newer, `git pull --ff-only` and `pip install -e` |
+| `/update_Engine` | `eic self-update --check`; if the `pyproject.toml` version on GitHub is newer, `git pull --ff-only` and reinstall |
 | `/remap_EngineCore` | Show, confirm, then `eic remap --yes`: delete the index, query logs, feedback, caches, replayed inbox, patch backups and tuned weights, and rebuild with the saved engine |
 | `/reset_EngineCore` | Show, confirm, then `eic reset --yes`: delete `.eic/` and the EIC line in AGENTS.md |
-
-**Manual install.** `pip install -e .`, then copy each `skills/<name>/` folder into your agent's
-skill folder (for Claude Code: `%USERPROFILE%\.claude\skills\`).
 
 A typical session in a game project:
 
@@ -99,9 +87,10 @@ eic impact --git                 # before committing
 | `eic agents-md [path] [--remove]` | Add (or remove) the EIC line, marked `<!-- eic -->`, in the folder's AGENTS.md (created if missing) |
 | `eic remap [--yes]` | List, or with `--yes` delete, the index, logs, caches, `inbox/done/`, `backups/` and tuned weights, then rebuild with the saved engine (engine, `exclude`, embedding settings, `bench.jsonl` and pending inbox files are kept) |
 | `eic reset [--yes]` | List, or with `--yes` delete, `.eic/` and the EIC line of AGENTS.md |
-| `eic model pull [--variant all\|vulkan\|cpu]` | Download and verify (SHA256) llama-server and the embedding model; a second run only verifies |
+| `eic setup [--variant all\|vulkan\|cpu] [--from DIR]` | One step: download and verify, start llama-server (Vulkan, then CPU) and embed a test sentence; prints `ok: embeddings work` |
+| `eic model pull [--variant all\|vulkan\|cpu] [--from DIR]` | Download and verify (SHA256) llama-server and the embedding model; a second run only verifies, an interrupted download resumes; `--from` installs files downloaded elsewhere; mirrors: `EIC_LLAMA_BASE_URL`, `HF_ENDPOINT` |
 | `eic embed status` / `eic embed stop` | Installed builds, model and the running server (URL, idle time) / stop it now |
-| `eic self-update [--check]` | Compare the `pyproject.toml` version of this git clone with its upstream; if newer, `git pull --ff-only` and `pip install -e` (refuses with uncommitted changes) |
+| `eic self-update [--check]` | Compare the `pyproject.toml` version of this git clone with its upstream; if newer, `git pull --ff-only` and reinstall (refuses with uncommitted changes) |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
 (`PlayerController.ApplyDamage`), a hierarchy path (`Canvas/HUD/HealthBar`) or a name.
@@ -112,7 +101,7 @@ Common options: `--root`, `--json`, `--limit N` (default 20), `--no-update`, `--
 Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
 5 not implemented yet, 6 rejected (a tuned weight set failed the regression gate; P6 patches),
 7 `E-EMBED` (embeddings are enabled but the model could not be fetched, started or reached;
-the message says to run `eic model pull` / `eic embed status`, or to pass `--no-embed`).
+the message says to run `eic setup`, or to pass `--no-embed`).
 
 ## Output
 
@@ -202,7 +191,7 @@ flowchart LR
   `.eic/bench.jsonl`; `tests/bench/unity_min.jsonl` is an example). `bench` reports success
   rate, approximate tokens (4 ASCII characters or 1 non-ASCII character = 1), searches, retries,
   latency and index time; C is `skipped` when embeddings cannot be reached.
-- `tune` needs `pip install -e ".[learn]"` (scikit-learn) for `logreg` / `gbdt`; `grid` needs
+- `tune` needs the `learn` extra (scikit-learn; ask your agent to install EIC with it) for `logreg` / `gbdt`; `grid` needs
   nothing. `--apply` updates `weights` in `config.json` only when no task that succeeded before
   fails and the success rate does not drop.
 
@@ -236,8 +225,7 @@ errors); a `/Game/...` path in the text links the error to that asset.
 
 ### Inbox
 
-Editor plugins write GraphDelta lines to `.eic/inbox/*.jsonl` (one unit per line, see
-[docs/spec/P2-P6.md](docs/spec/P2-P6.md)). They are applied on the next update or query, after the project files (a node a
+Editor plugins write GraphDelta lines to `.eic/inbox/*.jsonl` (one unit per line). They are applied on the next update or query, after the project files (a node a
 file already defines is kept from the file), then moved to `inbox/done/` and replayed after a
 full rebuild. A record with `"deleted": true` removes its unit.
 
@@ -273,15 +261,16 @@ line only through `eic agents-md` and `eic reset`.
 
 ## Development
 
+Ask your agent to install EIC with the `dev,learn` extras, then:
+
 ```powershell
-pip install -e ".[dev,learn]"
 ruff check src tests
 mypy
 pytest -q
 ```
 
 Test data lives in `tests/fixtures/unity_min/` (a tiny Unity-like project). Tests use a fake
-embedding backend; `tests/test_llama.py` also runs the real llama-server when `eic model pull`
+embedding backend; `tests/test_llama.py` also runs the real llama-server when `eic setup`
 has installed it (skipped otherwise).
 
 ## License

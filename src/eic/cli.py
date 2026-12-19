@@ -153,6 +153,24 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["all", *llama.VARIANTS],
         help="llama-server build(s) to install (default: all for this platform)",
     )
+    p.add_argument(
+        "--from",
+        dest="source",
+        metavar="DIR",
+        help="install from files already downloaded into DIR (same names; SHA256 checked)",
+    )
+    p = subs.add_parser(
+        "setup",
+        parents=[c],
+        help="one step: download and verify, start llama-server, embed a test sentence",
+    )
+    p.add_argument(
+        "--variant",
+        default="all",
+        choices=["all", *llama.VARIANTS],
+        help="llama-server build(s) to install and try (default: all, Vulkan first)",
+    )
+    p.add_argument("--from", dest="source", metavar="DIR", help="as for `eic model pull`")
     p = subs.add_parser("embed", parents=[c], help="the llama-server embedding process")
     p.add_argument("action", choices=["status", "stop"], help="status | stop")
     return parser
@@ -518,7 +536,7 @@ def _embedding_line(store: Store, cfg: dict[str, Any]) -> str:
         st = llama.status()
         srv = st["server"]
         if not st["installed"] or not st["model"]:
-            line += ", runtime missing (run `eic model pull`)"
+            line += ", runtime missing (run `eic setup`)"
         elif srv:
             line += f", server {srv['variant']} {srv['url']} (stops in {srv['stops_in_s']}s)"
         else:
@@ -989,13 +1007,41 @@ def cmd_self_update(args: argparse.Namespace) -> int:
 
 def cmd_model(args: argparse.Namespace) -> int:
     try:
-        paths = llama.pull(str(args.variant), lambda m: print(m, file=sys.stderr, flush=True))
+        paths = llama.pull(
+            str(args.variant),
+            lambda m: print(m, file=sys.stderr, flush=True),
+            _source(args),
+        )
     except llama.LlamaError as e:
         raise embed_error(str(e)) from e
     report = Report("model pull", "download+sha256")
     report.summary = [f"build: llama.cpp {llama.LLAMA_BUILD}", *[f"ok: {p}" for p in paths]]
     report.next.append("eic embed status")
     _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _source(args: argparse.Namespace) -> Path | None:
+    given = _opt(args, "source")
+    return Path(given).expanduser().resolve() if given else None
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    try:
+        res = llama.setup(
+            str(args.variant), _source(args), lambda m: print(m, file=sys.stderr, flush=True)
+        )
+    except llama.LlamaError as e:
+        raise embed_error(str(e)) from e
+    if _opt(args, "json", False):
+        _emit(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    _emit(
+        f"ok: embeddings work (llama.cpp {res['build']} {res['variant']} on {res['platform']}, "
+        f"{res['model']}, dim {res['dim']}, {res['seconds']}s)\n"
+        f"home: {res['home']}\n"
+        f"server: {res['url']} (stops after {res['idle_minutes']:g} idle minutes)"
+    )
     return 0
 
 
@@ -1024,13 +1070,14 @@ def cmd_embed(args: argparse.Namespace) -> int:
         ),
     ]
     if not st["installed"] or not st["model"]:
-        lines.append("NEXT: eic model pull")
+        lines.append("NEXT: eic setup")
     _emit("\n".join(lines))
     return 0 if st["installed"] and st["model"] else EXIT_EMBED
 
 
 MANAGE_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "model": cmd_model,
+    "setup": cmd_setup,
     "embed": cmd_embed,
     "agents-md": cmd_agents_md,
     "remap": cmd_remap,

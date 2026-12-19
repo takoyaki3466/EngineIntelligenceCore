@@ -47,7 +47,8 @@ def _rel(name: str, sha: str, size: int) -> Asset:
 
 
 # (platform, variant) -> llama-server build. Only win-x64 is verified; the others are listed
-# so the same code paths work there (CPU builds; the macOS build uses Metal).
+# so the same code paths work there (SHA256 from the GitHub release; the macOS build uses
+# Metal). Each platform tries Vulkan first, then CPU.
 RUNTIMES: dict[tuple[str, str], Asset] = {
     ("win-x64", "vulkan"): _rel(
         f"llama-{LLAMA_BUILD}-bin-win-vulkan-x64.zip",
@@ -59,10 +60,35 @@ RUNTIMES: dict[tuple[str, str], Asset] = {
         "a8aa31500ff71da837b6ce96bdebccb782f6b4cded65f0f2c5008ad196cc288e",
         27718268,
     ),
+    ("win-arm64", "vulkan"): _rel(
+        f"llama-{LLAMA_BUILD}-bin-win-vulkan-arm64.zip",
+        "e2f608ab827f0278340ed208ba73539282b82d8143f439d0fec5033a752a71bc",
+        19227300,
+    ),
+    ("win-arm64", "cpu"): _rel(
+        f"llama-{LLAMA_BUILD}-bin-win-cpu-arm64.zip",
+        "7c90a3db1a6362ef416401476f22d48376ba00013a831589ea62c4cd0f082dc8",
+        15551416,
+    ),
+    ("linux-x64", "vulkan"): _rel(
+        f"llama-{LLAMA_BUILD}-bin-ubuntu-vulkan-x64.tar.gz",
+        "90301bfea3967839f8dc0f30e178f48bbe461445bcb3ef970258f85df201ad4a",
+        29361180,
+    ),
     ("linux-x64", "cpu"): _rel(
         f"llama-{LLAMA_BUILD}-bin-ubuntu-x64.tar.gz",
         "134b9f01012e0fc317a8cea0bf80dc5702a6a1869253f76d30568a967a64e645",
         24790149,
+    ),
+    ("linux-arm64", "vulkan"): _rel(
+        f"llama-{LLAMA_BUILD}-bin-ubuntu-vulkan-arm64.tar.gz",
+        "2170492ba9dd5f650a00e243e5749aff37066cda741e593a25bf5ad791c76ec8",
+        24744649,
+    ),
+    ("linux-arm64", "cpu"): _rel(
+        f"llama-{LLAMA_BUILD}-bin-ubuntu-arm64.tar.gz",
+        "a3acc2f831755f8663639a36e9efa185e47755a89a51da02fcb235910a842537",
+        20194322,
     ),
     ("macos-arm64", "cpu"): _rel(
         f"llama-{LLAMA_BUILD}-bin-macos-arm64.tar.gz",
@@ -167,33 +193,105 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(asset: Asset, dest: Path, progress: Progress | None = None) -> Path:
-    """Fetch ``asset`` to ``dest`` (via ``dest.part``) and check its SHA256."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    h = hashlib.sha256()
-    got = 0
-    next_report = 0.0
-    req = urllib.request.Request(asset.url, headers={"User-Agent": "eic-model-pull"})
+DOWNLOAD_TRIES = 3  # http(s) only; waits 1 s, 2 s between tries
+SOURCE_ENV = "EIC_MODEL_SOURCE"  # a folder with the asset files (same as `--from`)
+
+
+def asset_url(asset: Asset) -> str:
+    """``asset.url`` with a mirror applied: ``EIC_LLAMA_BASE_URL`` replaces the llama.cpp
+    release folder, ``HF_ENDPOINT`` replaces ``https://huggingface.co``."""
+    base = os.environ.get("EIC_LLAMA_BASE_URL", "").strip()
+    if base and asset.url.startswith(RELEASE_URL):
+        return base.rstrip("/") + "/" + asset.url[len(RELEASE_URL) :]
+    hf = os.environ.get("HF_ENDPOINT", "").strip()
+    if hf and asset.url.startswith("https://huggingface.co/"):
+        return hf.rstrip("/") + asset.url[len("https://huggingface.co") :]
+    return asset.url
+
+
+def _fetch_once(url: str, part: Path, asset: Asset, progress: Progress | None) -> None:
+    """Append to ``part`` from ``url``; resume with a Range request when ``part`` has data."""
+    have = part.stat().st_size if part.is_file() else 0
+    headers = {"User-Agent": "eic-model-pull"}
+    resumable = have > 0 and url.startswith(("http://", "https://"))
+    if resumable:
+        headers["Range"] = f"bytes={have}-"
+    else:
+        have = 0  # cannot resume (no data, or not http): rewrite the part file
+    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp, part.open("wb") as out:  # noqa: S310
+        resp_cm = urllib.request.urlopen(req, timeout=60)  # noqa: S310
+    except urllib.error.HTTPError as e:
+        if e.code == 416 and have:  # nothing left to send: the file is complete (or bad)
+            return
+        raise
+    with resp_cm as resp:
+        if resumable and getattr(resp, "status", None) != 206:
+            have = 0  # the server ignored Range: start over
+        got = have
+        next_report = (got / asset.size) // 0.25 * 0.25 + 0.25 if asset.size else 1.0
+        with part.open("ab" if have else "wb") as out:
             while True:
                 chunk = resp.read(1 << 20)
                 if not chunk:
                     break
                 out.write(chunk)
-                h.update(chunk)
                 got += len(chunk)
                 if asset.size and got / asset.size >= next_report:
                     _say(progress, f"  {asset.name}: {got * 100 // asset.size}%")
                     next_report += 0.25
-    except (urllib.error.URLError, OSError) as e:
-        part.unlink(missing_ok=True)
-        raise LlamaError(f"download of {asset.url} failed: {e}") from e
-    if h.hexdigest() != asset.sha256:
+
+
+def _retryable(e: Exception) -> bool:
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (408, 429) or e.code >= 500
+    return isinstance(e, urllib.error.URLError | OSError)
+
+
+def download(
+    asset: Asset, dest: Path, progress: Progress | None = None, source: Path | None = None
+) -> Path:
+    """Fetch ``asset`` to ``dest`` (via ``dest.part``) and check its SHA256.
+
+    ``source`` (or ``$EIC_MODEL_SOURCE``): a folder holding a file named ``asset.name``,
+    copied instead of downloaded. Over http(s) a failed transfer is retried and resumed from
+    the ``.part`` file; mirrors come from ``asset_url``."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    src_dir = source or (Path(os.environ[SOURCE_ENV]) if os.environ.get(SOURCE_ENV) else None)
+    local = src_dir / asset.name if src_dir is not None else None
+    if local is not None and local.is_file():
+        _say(progress, f"  {asset.name}: copying from {local.parent}")
+        try:
+            shutil.copyfile(local, part)
+        except OSError as e:
+            part.unlink(missing_ok=True)
+            raise LlamaError(f"cannot copy {local}: {e}") from e
+        where = str(local)
+    else:
+        url = asset_url(asset)
+        where = url
+        tries = DOWNLOAD_TRIES if url.startswith(("http://", "https://")) else 1
+        for attempt in range(tries):
+            try:
+                _fetch_once(url, part, asset, progress)
+                break
+            except (urllib.error.URLError, OSError) as e:
+                if attempt + 1 >= tries or not _retryable(e):
+                    if not url.startswith(("http://", "https://")):
+                        part.unlink(missing_ok=True)
+                    raise LlamaError(
+                        f"download of {url} failed: {e} (run the same command again to resume; "
+                        f"a mirror can be set with EIC_LLAMA_BASE_URL / HF_ENDPOINT, or files "
+                        f"downloaded elsewhere installed with --from <folder>)"
+                    ) from e
+                _say(progress, f"  {asset.name}: {e}; retrying")
+                time.sleep(2**attempt)
+    digest = sha256_file(part)
+    if digest != asset.sha256:
         part.unlink(missing_ok=True)
         raise LlamaError(
-            f"SHA256 mismatch for {asset.name}: expected {asset.sha256}, got {h.hexdigest()}"
+            f"SHA256 mismatch for {asset.name} from {where}: expected {asset.sha256}, got {digest}"
         )
     os.replace(part, dest)
     return dest
@@ -215,7 +313,9 @@ def _extract(archive: Path, dest: Path) -> None:
             p.chmod(0o755)
 
 
-def pull_runtime(variant: str, progress: Progress | None = None) -> Path:
+def pull_runtime(
+    variant: str, progress: Progress | None = None, source: Path | None = None
+) -> Path:
     """Install the ``variant`` build (re-run: only verify the recorded SHA256)."""
     asset = RUNTIMES.get((platform_key(), variant))
     if asset is None:
@@ -230,7 +330,7 @@ def pull_runtime(variant: str, progress: Progress | None = None) -> Path:
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True)
-    archive = download(asset, runtime_dir() / asset.name, progress)
+    archive = download(asset, runtime_dir() / asset.name, progress, source)
     try:
         _extract(archive, d)
     finally:
@@ -242,7 +342,7 @@ def pull_runtime(variant: str, progress: Progress | None = None) -> Path:
     return exe
 
 
-def pull_model(progress: Progress | None = None) -> Path:
+def pull_model(progress: Progress | None = None, source: Path | None = None) -> Path:
     """Install the GGUF (re-run: re-hash the existing file)."""
     dest = model_path()
     if dest.is_file():
@@ -252,23 +352,37 @@ def pull_model(progress: Progress | None = None) -> Path:
         _say(progress, f"model: {MODEL.name} is corrupt, downloading again")
         dest.unlink()
     _say(progress, f"model: downloading {MODEL.name} ({MODEL.size / 1e6:.0f} MB)")
-    return download(MODEL, dest, progress)
+    return download(MODEL, dest, progress, source)
 
 
-def pull(variant: str = "auto", progress: Progress | None = None) -> list[Path]:
+def supported_platforms() -> list[str]:
+    return sorted({k for k, _ in RUNTIMES})
+
+
+def pull(
+    variant: str = "auto", progress: Progress | None = None, source: Path | None = None
+) -> list[Path]:
     """``eic model pull``: the server build(s) and the model. ``auto`` = every variant of this
-    platform (Vulkan and CPU on Windows)."""
+    platform (Vulkan and CPU where both exist). ``source``: see ``download``."""
     avail = variants_for()
     if not avail:
-        raise LlamaError(f"no llama-server build is known for {platform_key()}")
+        raise LlamaError(
+            f"this platform ({platform_key()}) has no prebuilt llama-server in llama.cpp "
+            f"{LLAMA_BUILD}; supported: {', '.join(supported_platforms())}. "
+            "Use EIC with --no-embed on each command"
+        )
     if variant in ("auto", "all"):
         chosen = avail
     elif variant in avail:
         chosen = [variant]
     else:
         raise LlamaError(f"variant {variant!r} is not available for {platform_key()} ({avail})")
-    out = [pull_runtime(v, progress) for v in chosen]
-    out.append(pull_model(progress))
+    try:
+        out = [pull_runtime(v, progress, source) for v in chosen]
+        out.append(pull_model(progress, source))
+    except LlamaError as e:
+        urls = [asset_url(RUNTIMES[(platform_key(), v)]) for v in chosen] + [asset_url(MODEL)]
+        raise LlamaError(f"{e}. Files for --from <folder>: {' '.join(urls)}") from e
     return out
 
 
@@ -530,7 +644,7 @@ def ensure_server(variant: str = "auto", idle_minutes: float = 30.0, watch: bool
         touch()
         return str(st["url"])
     if not is_installed():
-        raise LlamaError("llama-server or the embedding model is missing (run `eic model pull`)")
+        raise LlamaError("llama-server or the embedding model is missing (run `eic setup`)")
     with _lock():
         st = running(patience=30.0)  # started meanwhile, or alive but busy
         if st is not None:
@@ -596,6 +710,77 @@ def status() -> dict[str, Any]:
             "stops_in_s": max(0, round(float(st.get("idle_minutes", 30)) * 60 - idle)),
         }
     return out
+
+
+# --- one-step setup ------------------------------------------------------------------------
+PROBE_TEXT = "EIC setup check: PlayerController.ApplyDamage reduces health."
+
+
+def probe(url: str, timeout: float = 120.0) -> int:
+    """Embed one sentence on the server at ``url``; the vector length (raises LlamaError)."""
+    body = json.dumps({"input": [PROBE_TEXT], "model": "eic"}).encode("utf-8")
+    req = urllib.request.Request(
+        url + "/v1/embeddings", data=body, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            data = json.loads(resp.read().decode("utf-8"))
+        vec = [float(x) for x in data["data"][0]["embedding"]]
+    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        raise LlamaError(f"the embedding test request to {url} failed: {e}") from e
+    if not vec or any(x != x or x in (float("inf"), float("-inf")) for x in vec):
+        raise LlamaError(f"the server at {url} returned an unusable vector")
+    if not any(vec):
+        raise LlamaError(f"the server at {url} returned an all-zero vector")
+    return len(vec)
+
+
+def setup(
+    variant: str = "auto",
+    source: Path | None = None,
+    progress: Progress | None = None,
+    idle_minutes: float = 30.0,
+) -> dict[str, Any]:
+    """``eic setup``: install (SHA256), start the server, embed one sentence. When the first
+    build (Vulkan) starts but cannot embed, the CPU build is tried. The server keeps running
+    and stops by itself after ``idle_minutes``."""
+    t0 = time.time()
+    pull(variant, progress, source)
+    want = "auto" if variant in ("auto", "all") else variant
+    errors: list[str] = []
+    tried: list[str] = []
+    for attempt in (want, "cpu"):
+        if tried and (attempt in tried or attempt not in installed_variants()):
+            break
+        _say(progress, f"server: starting ({attempt})")
+        try:
+            url = ensure_server(attempt, idle_minutes)
+        except LlamaError as e:
+            errors.append(f"{attempt}: {e}")
+            tried.append(attempt)
+            continue
+        st = read_state() or {}
+        used = str(st.get("variant", attempt))
+        tried.append(used)
+        try:
+            dim = probe(url)
+        except LlamaError as e:
+            errors.append(f"{used}: {e}")
+            stop()
+            continue
+        return {
+            "ok": True,
+            "platform": platform_key(),
+            "build": LLAMA_BUILD,
+            "variant": used,
+            "model": MODEL.name,
+            "dim": dim,
+            "url": url,
+            "home": str(home()),
+            "seconds": round(time.time() - t0, 1),
+            "idle_minutes": idle_minutes,
+        }
+    raise LlamaError("; ".join(errors) or "no llama-server could embed")
 
 
 # --- idle watcher -------------------------------------------------------------------------

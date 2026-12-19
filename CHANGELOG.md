@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 - 2026-12-20
+### Added
+- `eic setup`: one step that downloads and verifies the runtime and model, starts
+  `llama-server` (Vulkan, then CPU when Vulkan cannot start or embed) and embeds a test
+  sentence; prints `ok: embeddings work (... dim ...)` or fails with `E-EMBED`.
+- llama-server builds for win-arm64 (Vulkan, CPU), linux-x64 Vulkan and linux-arm64 (Vulkan,
+  CPU). An unsupported platform gets an `E-EMBED` naming the supported ones and `--no-embed`.
+- Downloads retry (3 tries) and resume an interrupted `.part` file; mirrors through
+  `EIC_LLAMA_BASE_URL` and `HF_ENDPOINT`; `--from DIR` (or `EIC_MODEL_SOURCE`) on
+  `eic setup` / `eic model pull` installs files downloaded elsewhere. A failed pull lists the
+  URLs of every file it needs.
+### Changed
+- INSTALL_FOR_AGENTS.md asks the user once and then runs to the end, with `eic setup` as the
+  embedding step. The READMEs describe only installing through an agent.
+- `E-EMBED` hints point to `eic setup`.
+
 ## 0.2.0 - 2026-12-20
 ### Changed
 - Embeddings are on by default and required. New default backend `llamacpp`: EIC downloads a

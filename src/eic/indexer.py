@@ -37,8 +37,9 @@ def embed_error(detail: str) -> EicError:
     return EicError(
         EXIT_EMBED,
         f"E-EMBED: {detail}\n"
-        "  fix: run `eic model pull` and `eic embed status` (backend llamacpp), or check "
-        "`embedding` in .eic/config.json; pass --no-embed to run without semantic search",
+        "  fix: run `eic setup` (downloads, starts and tests the server; backend llamacpp), "
+        "or check `embedding` in .eic/config.json; pass --no-embed to run without semantic "
+        "search",
     )
 
 

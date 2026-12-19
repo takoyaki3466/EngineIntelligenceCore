@@ -2,20 +2,19 @@
 
 ゲームエンジンプロジェクトを単一の SQLite グラフとしてインデックス化するコマンドラインツールです。AI コーディングエージェントがシーンファイル全体を読み込むことなく、構造、結線（wiring）、変更の影響範囲を問い合わせられるようにします。すべての回答には、`confirmed`、`likely`、`guess`、`dynamic_suspect`、`unindexed`、`unresolved` のいずれかの確信度（confidence）が付与されます。
 
-対応エンジン: **Unity**（C#、シーン、プレハブ、GUID）、**Roblox**（Rojo プロジェクト、Luau、`.rbxlx`）、**Unreal**（UE マクロを含む C++、`.uproject`、エディタエクスポート経由のバイナリアセット）。設計と仕様書は [docs/](docs/README.md) にあります（全体計画は [docs/spec/design.md](docs/spec/design.md)、進行中の仕様は [docs/SPEC.md](docs/SPEC.md)）。
+対応エンジン: **Unity**（C#、シーン、プレハブ、GUID）、**Roblox**（Rojo プロジェクト、Luau、`.rbxlx`）、**Unreal**（UE マクロを含む C++、`.uproject`、エディタエクスポート経由のバイナリアセット）。トークン削減の計測結果は [docs/reports/token_savings.md](docs/reports/token_savings.md) にあります。
 
 ## インストール
 
-Python 3.12 以降が必要です。
+このリポジトリを取得し（`/update_Engine` を使うなら `git clone`。zip でも動きます）、そのフォルダと
+[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md) を AI コーディングエージェント（Claude Code・Codex CLI・Gemini CLI など）に渡します。例：
 
-```powershell
-pip install -e ".[dev,learn]"
-eic model pull          # llama-server（Vulkan 版・CPU 版）と埋め込みモデル、約 700MB
-eic embed status
-eic --help
-```
+> `C:\tools\engine_intelligence_core` のツールを、同梱の INSTALL_FOR_AGENTS.md に従って導入して。
 
-`python -m eic` でも同様に動作します。`eic model pull` は固定版の llama.cpp（b13516）をこのフォルダの `runtime/` に、`Qwen3-Embedding-0.6B-Q8_0.gguf` を `models/` に取得し（場所は `EIC_HOME` で変更可）、SHA256 を検証します。無いときは `eic init` が自動で取得します。埋め込みなしで動かすときは各コマンドに `--no-embed` を付けます。
+エージェントは最初に 1 回だけ確認し（約 700MB をダウンロードします）、あとはすべて自分で進めます：Python 3.12 以降の確認、
+EIC の導入、`eic setup`（固定版の llama.cpp サーバーと `Qwen3-Embedding-0.6B` モデルを取得して SHA256 を検証し、
+127.0.0.1 でサーバーを起動してテスト文を 1 つ埋め込む）、4 つのスキルの登録、作業フォルダの AGENTS.md への 1 行の追加。
+`embeddings work` と報告されれば意味検索が使えます。スキルが出てこないときはエージェントのセッションを新しくしてください。
 
 ## クイックスタート（Unity）
 
@@ -35,26 +34,15 @@ EIC は各クエリの実行前にファイルのタイムスタンプを確認�
 
 ## AI エージェントから使う（スキル）
 
-Claude Code・Codex CLI・Gemini CLI 用のスキルを4つ、[skills/](skills/) に同梱しています。
-
-**エージェントに導入させる。** このリポジトリを展開（または clone）し、そのフォルダと
-[INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md) をエージェントに渡します。例：
-
-> `C:\tools\engine_intelligence_core` のツールを、同梱の INSTALL_FOR_AGENTS.md に従って導入して。
-
-エージェントは Python を確かめて `pip install -e` を実行し、スキルを自分のスキル置き場
-（`~/.claude/skills/`・`~/.codex/skills/`・`~/.gemini/skills/`、または Gemini のカスタムコマンド）にコピーして、
-作業フォルダの AGENTS.md に EIC の1行を足します。`/update_Engine` を使うなら zip ではなく `git clone` で取得してください。
+Claude Code・Codex CLI・Gemini CLI 用のスキルを4つ、[skills/](skills/) に同梱しています。上の導入依頼で
+エージェントのスキル置き場（`~/.claude/skills/`・`~/.codex/skills/`・`~/.gemini/skills/`、または Gemini のカスタムコマンド）に登録されます。
 
 | スキル | 内容 |
 |---|---|
 | `/init_EngineCore` | ゲームプロジェクトで、エンジンを判定（判らなければ質問）して `eic init` し、プロジェクトの AGENTS.md に1行足す（`eic agents-md`）。以後エージェントはシーンを読む前に EIC に問い合わせる |
-| `/update_Engine` | `eic self-update --check` で GitHub の `pyproject.toml` の版と比べ、新しければ `git pull --ff-only` と `pip install -e` |
+| `/update_Engine` | `eic self-update --check` で GitHub の `pyproject.toml` の版と比べ、新しければ `git pull --ff-only` と再インストール |
 | `/remap_EngineCore` | 消す対象を見せて確認してから `eic remap --yes`。索引・クエリログ・フィードバック・キャッシュ・取り込み済み inbox・パッチのバックアップ・学習した重みを消し、保存済みのエンジンで再構築 |
 | `/reset_EngineCore` | 消す対象を見せて確認してから `eic reset --yes`。`.eic/` と AGENTS.md の EIC 行を消す |
-
-**手で導入する。** `pip install -e .` のあと、`skills/<名前>/` フォルダをエージェントのスキル置き場
-（Claude Code なら `%USERPROFILE%\.claude\skills\`）にコピーします。
 
 ゲームプロジェクトでの使い方の例：
 
@@ -87,15 +75,16 @@ eic impact --git                 # コミット前に影響範囲を確認
 | `eic agents-md [path] [--remove]` | フォルダの AGENTS.md に EIC の1行（目印 `<!-- eic -->`）を足します（`--remove` で外す。無ければ作成） |
 | `eic remap [--yes]` | 索引・ログ・キャッシュ・`inbox/done/`・`backups/`・学習した重みを表示し、`--yes` で消して保存済みのエンジンで再構築します（エンジン・`exclude`・埋め込み設定・`bench.jsonl`・未適用の inbox は残す） |
 | `eic reset [--yes]` | `.eic/` と AGENTS.md の EIC 行を表示し、`--yes` で消します |
-| `eic model pull [--variant all\|vulkan\|cpu]` | llama-server と埋め込みモデルを取得して SHA256 を検証します（2 回目以降は検証のみ） |
+| `eic setup [--variant all\|vulkan\|cpu] [--from DIR]` | 一度に、取得と検証・llama-server の起動（Vulkan、だめなら CPU）・テスト文の埋め込みを行い、`ok: embeddings work` を表示します |
+| `eic model pull [--variant all\|vulkan\|cpu] [--from DIR]` | llama-server と埋め込みモデルを取得して SHA256 を検証します（2 回目以降は検証のみ、中断した DL は続きから。`--from` で別の PC で取得したファイルから導入。ミラーは `EIC_LLAMA_BASE_URL`・`HF_ENDPOINT`） |
 | `eic embed status` / `eic embed stop` | 導入済みのビルド・モデル・起動中のサーバー（URL、アイドル時間）を表示 / すぐに停止します |
-| `eic self-update [--check]` | この git clone の `pyproject.toml` の版を上流と比べ、新しければ `git pull --ff-only` と `pip install -e` を行います（未コミットの変更があれば拒否） |
+| `eic self-update [--check]` | この git clone の `pyproject.toml` の版を上流と比べ、新しければ `git pull --ff-only` と再インストールを行います（未コミットの変更があれば拒否） |
 
 `<target>` には、URI、プロジェクト相対パス、修飾名（`PlayerController.ApplyDamage`）、階層パス（`Canvas/HUD/HealthBar`）、または単なる名前を指定できます。
 
 共通オプション: `--root`、`--json`、`--limit N`（デフォルト 20）、`--no-update`、`--no-embed`、`--session ID`、`-v`。
 
-終了コード: 0 正常終了、1 内部エラー、2 引数不正、3 インデックス未作成、4 ターゲット未検出、5 未実装、6 却下（チューニングされた重みセットがリグレッションゲートを通過できなかった場合、または P6 パッチの拒否）、7 `E-EMBED`（埋め込みが有効なのにモデルの取得・起動・応答に失敗。メッセージに `eic model pull`・`eic embed status`・`--no-embed` を示します）。
+終了コード: 0 正常終了、1 内部エラー、2 引数不正、3 インデックス未作成、4 ターゲット未検出、5 未実装、6 却下（チューニングされた重みセットがリグレッションゲートを通過できなかった場合、または P6 パッチの拒否）、7 `E-EMBED`（埋め込みが有効なのにモデルの取得・起動・応答に失敗。メッセージに `eic setup`・`--no-embed` を示します）。
 
 ## 出力形式
 
@@ -153,7 +142,7 @@ flowchart LR
 
 - すべてのコマンド実行時に `query_logs` へ 1 行が書き込まれます（インテント、ルート、返却されたノード ID、レイテンシ。クエリ文字列やソースコード自体は記録されません）。`--session` ごとに自動観測される項目は、L3 昇格（返却されたノードが後から `read` で開かれたか）、リトライ（60 秒以内の再クエリ）、エラー収束（`debug` クエリ後のエラー減少）です。`eic feedback` は明示的な useful / failed ラベルを付与でき、これは履歴シグナルにも反映されます。
 - ベンチマークスイートは JSONL 形式です：`{"id", "text", "intent"?, "expected": [uri...], "category"}`（デフォルトは `.eic/bench.jsonl`、`tests/bench/unity_min.jsonl` にサンプルがあります）。`bench` は成功率、概算トークン数（ASCII 4 文字または非 ASCII 1 文字を 1 トークンとして換算）、検索回数、リトライ回数、レイテンシ、インデックス時間を報告します。埋め込みに接続できない場合、構成 C は `skipped` になります。
-- `tune` で `logreg` / `gbdt` を使用するには `pip install -e ".[learn]"`（scikit-learn）が必要です（`grid` には追加パッケージは不要です）。`--apply` は、以前成功していたタスクが 1 つも失敗せず、かつ成功率が低下しない場合のみ `config.json` の `weights` を更新します。
+- `tune` で `logreg` / `gbdt` を使用するには `learn` エクストラ（scikit-learn。エージェントにこれを付けて導入してもらいます）が必要です（`grid` には追加パッケージは不要です）。`--apply` は、以前成功していたタスクが 1 つも失敗せず、かつ成功率が低下しない場合のみ `config.json` の `weights` を更新します。
 
 ## エラー
 
@@ -168,7 +157,7 @@ Roblox: `eic inbox-serve` を実行すると、Studio プラグイン `plugins/r
 
 ### Inbox
 
-エディタプラグインは `.eic/inbox/*.jsonl` に GraphDelta の行を書き出します（1 行につき 1 ユニット。詳細は [docs/spec/P2-P6.md](docs/spec/P2-P6.md) を参照）。これらは次回の更新またはクエリ時にプロジェクトファイルの処理後に適用され（ファイル側ですでに定義されているノードはファイル側が維持されます）、その後 `inbox/done/` へ移動され、完全再構築時に再適用されます。`"deleted": true` を含むレコードはそのユニットを削除します。
+エディタプラグインは `.eic/inbox/*.jsonl` に GraphDelta の行を書き出します（1 行につき 1 ユニット）。これらは次回の更新またはクエリ時にプロジェクトファイルの処理後に適用され（ファイル側ですでに定義されているノードはファイル側が維持されます）、その後 `inbox/done/` へ移動され、完全再構築時に再適用されます。`"deleted": true` を含むレコードはそのユニットを削除します。
 
 ## パッチ適用（`eic patch`）
 
@@ -190,14 +179,15 @@ Roblox: `eic inbox-serve` を実行すると、Studio プラグイン `plugins/r
 
 ## 開発
 
+エージェントに `dev,learn` エクストラ付きで導入してもらってから：
+
 ```powershell
-pip install -e ".[dev,learn]"
 ruff check src tests
 mypy
 pytest -q
 ```
 
-テストデータは `tests/fixtures/unity_min/`（小規模な Unity 風プロジェクト）にあります。テストは fake の埋め込みバックエンドを使います。`tests/test_llama.py` は、`eic model pull` 済みなら実際の llama-server も動かします（無ければ skip）。
+テストデータは `tests/fixtures/unity_min/`（小規模な Unity 風プロジェクト）にあります。テストは fake の埋め込みバックエンドを使います。`tests/test_llama.py` は、`eic setup` 済みなら実際の llama-server も動かします（無ければ skip）。
 
 ## ライセンス
 

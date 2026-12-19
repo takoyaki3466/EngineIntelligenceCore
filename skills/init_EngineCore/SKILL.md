@@ -22,7 +22,7 @@ default: the current working folder).
 3. Build the index: `eic init "<folder>" --engine <engine>`. Report the engine, units, the
    `embedding:` line and seconds from its output. It needs the embedding model: if `eic embed
    status` says it is missing, `eic init` downloads it first (about 700 MB; tell the user). If it
-   stops with `E-EMBED`, show the message and ask whether to retry after `eic model pull` or to
+   stops with `E-EMBED`, show the message and ask whether to retry after `eic setup` or to
    run `eic init ... --no-embed` (no semantic search).
 4. Register it: `eic agents-md "<folder>"`. This adds one line (ending in `<!-- eic -->`) to the
    `## Directory Map` of `<folder>/AGENTS.md`, or creates AGENTS.md when there is none. Nothing
