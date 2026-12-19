@@ -8,8 +8,8 @@ scene files. Every answer says how sure it is: `confirmed`, `likely`, `guess`,
 `dynamic_suspect`, `unindexed` or `unresolved`.
 
 Engines: **Unity** (C#, scenes, prefabs, GUIDs), **Roblox** (Rojo projects, Luau, `.rbxlx`) and
-**Unreal** (C++ with UE macros, `.uproject`, binary assets through an editor export). The full plan (P0-P6) is in [engine_intelligence_core.md](engine_intelligence_core.md);
-the scope of this release is in [SPEC.md](SPEC.md).
+**Unreal** (C++ with UE macros, `.uproject`, binary assets through an editor export). Design and specs are in [docs/](docs/README.md)
+(overall plan: [docs/spec/design.md](docs/spec/design.md), current work: [docs/SPEC.md](docs/SPEC.md)).
 
 ## Install
 
@@ -17,10 +17,15 @@ Requires Python 3.12+.
 
 ```powershell
 pip install -e ".[dev,learn]"
+eic model pull          # llama-server (Vulkan + CPU builds) and the embedding model, ~700 MB
+eic embed status
 eic --help
 ```
 
-`python -m eic` works the same way.
+`python -m eic` works the same way. `eic model pull` downloads a pinned llama.cpp build
+(b13516) into `runtime/` and `Qwen3-Embedding-0.6B-Q8_0.gguf` into `models/` of this folder
+(override with `EIC_HOME`) and checks their SHA256; `eic init` does it by itself when they are
+missing. Use `--no-embed` on any command to run without embeddings.
 
 ## Quick start (Unity)
 
@@ -94,6 +99,8 @@ eic impact --git                 # before committing
 | `eic agents-md [path] [--remove]` | Add (or remove) the EIC line, marked `<!-- eic -->`, in the folder's AGENTS.md (created if missing) |
 | `eic remap [--yes]` | List, or with `--yes` delete, the index, logs, caches, `inbox/done/`, `backups/` and tuned weights, then rebuild with the saved engine (engine, `exclude`, embedding settings, `bench.jsonl` and pending inbox files are kept) |
 | `eic reset [--yes]` | List, or with `--yes` delete, `.eic/` and the EIC line of AGENTS.md |
+| `eic model pull [--variant all\|vulkan\|cpu]` | Download and verify (SHA256) llama-server and the embedding model; a second run only verifies |
+| `eic embed status` / `eic embed stop` | Installed builds, model and the running server (URL, idle time) / stop it now |
 | `eic self-update [--check]` | Compare the `pyproject.toml` version of this git clone with its upstream; if newer, `git pull --ff-only` and `pip install -e` (refuses with uncommitted changes) |
 
 A `<target>` may be a URI, a project-relative path, a qualified name
@@ -103,7 +110,9 @@ Common options: `--root`, `--json`, `--limit N` (default 20), `--no-update`, `--
 `--session ID`, `-v`.
 
 Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
-5 not implemented yet, 6 rejected (a tuned weight set failed the regression gate; P6 patches).
+5 not implemented yet, 6 rejected (a tuned weight set failed the regression gate; P6 patches),
+7 `E-EMBED` (embeddings are enabled but the model could not be fetched, started or reached;
+the message says to run `eic model pull` / `eic embed status`, or to pass `--no-embed`).
 
 ## Output
 
@@ -164,14 +173,20 @@ flowchart LR
   "impact / 影響" -> impact, "追加したい" -> prepare, anything else -> search).
 - **Signals**: E exact (URI, path, qualname, name), L FTS5 trigram over per-node unit texts
   (signature, relations, changed props, a capped body excerpt; 1-2 character words use LIKE),
-  D embeddings (opt-in), G graph neighbours of the best seeds, H git changes / recorded errors /
+  D embeddings, G graph neighbours of the best seeds, H git changes / recorded errors /
   past useful labels. Weights per intent live in `config.json` (`weights.<intent>`).
-- **Embeddings** are off by default. Turn them on in `.eic/config.json`:
-  `"embedding": {"enabled": true, "backend": "ollama", "model": "qwen3-embedding:0.6b"}`
-  (needs `ollama pull qwen3-embedding:0.6b`). Vectors are built during `update` only for units
-  whose text changed, query vectors are cached in `.eic/cache/qvec.sqlite`, and a query that an
-  exact identifier answers never calls the model. `ROUTE` ends with `semantic:on`, `off`,
-  `skipped` or `unavailable` (Ollama not reachable; the rest of the search still runs).
+- **Embeddings** are on by default and required: EIC runs its own llama.cpp `llama-server`
+  (Vulkan build first, the CPU build if that fails) with Qwen3-Embedding-0.6B on a free
+  localhost port, starts it when `init`, `update` or `query` needs it, reuses it across
+  commands (`runtime/server.json`) and stops it after 30 idle minutes (`idle_minutes`). If the
+  model cannot be fetched, started or reached, `init` / `update` / `query` / `remap` stop with
+  `E-EMBED` (exit 7); `--no-embed` runs that one command without embeddings, and
+  `"embedding": {"enabled": false}` in `.eic/config.json` turns them off for the project
+  (`eic status` warns). Ollama stays available as an option:
+  `"embedding": {"backend": "ollama", "model": "qwen3-embedding:0.6b"}`.
+  Vectors are built during `update` only for units whose text changed, query vectors are cached
+  in `.eic/cache/qvec.sqlite`, and a query that an exact identifier answers never calls the
+  model. `ROUTE` ends with `semantic:on`, `off` (`--no-embed` or disabled) or `skipped`.
 - **Levels**: L0 overview (engine, subsystems, scenes, freshness), L1 nodes with confidence and
   evidence (default), L2 adds signatures, overridden props, wiring and related errors. No level
   prints source lines; use `eic read` for L3.
@@ -222,7 +237,7 @@ errors); a `/Game/...` path in the text links the error to that asset.
 ### Inbox
 
 Editor plugins write GraphDelta lines to `.eic/inbox/*.jsonl` (one unit per line, see
-SPEC_P2-P6.md). They are applied on the next update or query, after the project files (a node a
+[docs/spec/P2-P6.md](docs/spec/P2-P6.md)). They are applied on the next update or query, after the project files (a node a
 file already defines is kept from the file), then moved to `inbox/done/` and replayed after a
 full rebuild. A record with `"deleted": true` removes its unit.
 
@@ -265,7 +280,9 @@ mypy
 pytest -q
 ```
 
-Test data lives in `tests/fixtures/unity_min/` (a tiny Unity-like project).
+Test data lives in `tests/fixtures/unity_min/` (a tiny Unity-like project). Tests use a fake
+embedding backend; `tests/test_llama.py` also runs the real llama-server when `eic model pull`
+has installed it (skipped otherwise).
 
 ## License
 

@@ -2,7 +2,8 @@
 
 Exit codes: 0 ok, 1 internal error, 2 bad arguments, 3 no index, 4 target not found,
 5 command not implemented yet, 6 rejected (patch refused or rolled back, or tuned weights
-failed the regression gate).
+failed the regression gate), 7 E-EMBED (embeddings enabled but the backend failed; see
+``eic embed status``, or pass ``--no-embed``).
 """
 
 from __future__ import annotations
@@ -17,19 +18,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from eic import __version__
+from eic import __version__, manage
 from eic.adapters import registry
 from eic.adapters.base import OutsideRootError
 from eic.config import ConfigError, load_config
 from eic.graph import query as q
 from eic.indexer import (
     EXIT_ARGS,
+    EXIT_EMBED,
     EXIT_INTERNAL,
     EXIT_NO_INDEX,
     EXIT_NOT_FOUND,
     EXIT_NOT_IMPL,
     EXIT_REJECTED,
     EicError,
+    embed_error,
     ensure_fresh,
     find_root,
     init_project,
@@ -40,7 +43,7 @@ from eic.indexer import (
 from eic.learn import bench, feedback, tune
 from eic.logs import close_logging, get_logger, setup_logging
 from eic.output import Finding, Report, truncate
-from eic.search import context, embed, score
+from eic.search import context, embed, llama, score
 from eic.store.db import Store, now_iso
 
 NOT_IMPLEMENTED: dict[str, str] = {}
@@ -62,7 +65,7 @@ def _common(sub: bool) -> argparse.ArgumentParser:
         "--no-embed",
         action="store_true",
         default=d or False,
-        help="disable semantic search for this command",
+        help="run this command without embeddings (no semantic search, no model server)",
     )
     p.add_argument("--session", default=d, help="session id for query logs")
     p.add_argument("-v", "--verbose", action="store_true", default=d or False)
@@ -131,6 +134,27 @@ def build_parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="show the diff and impact (default)")
     mode.add_argument("--apply", action="store_true", help="write, verify, roll back on failure")
+    p = subs.add_parser("agents-md", parents=[c], help="add the EIC line to a folder's AGENTS.md")
+    p.add_argument("path", nargs="?", default=".", help="folder with AGENTS.md (default: .)")
+    p.add_argument("--remove", action="store_true", help="remove the EIC line instead")
+    p = subs.add_parser(
+        "remap", parents=[c], help="drop the index, logs and learned weights, then rebuild"
+    )
+    p.add_argument("--yes", action="store_true", help="do it (default: only list what goes)")
+    p = subs.add_parser("reset", parents=[c], help="delete .eic/ and the AGENTS.md line")
+    p.add_argument("--yes", action="store_true", help="do it (default: only list what goes)")
+    p = subs.add_parser("self-update", parents=[c], help="update EIC from its git upstream")
+    p.add_argument("--check", action="store_true", help="only compare the versions")
+    p = subs.add_parser("model", parents=[c], help="embedding model and llama-server files")
+    p.add_argument("action", choices=["pull"], help="pull: download and verify (SHA256)")
+    p.add_argument(
+        "--variant",
+        default="all",
+        choices=["all", *llama.VARIANTS],
+        help="llama-server build(s) to install (default: all for this platform)",
+    )
+    p = subs.add_parser("embed", parents=[c], help="the llama-server embedding process")
+    p.add_argument("action", choices=["status", "stop"], help="status | stop")
     return parser
 
 
@@ -213,7 +237,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     root = Path(_opt(args, "root") or args.path).resolve()
     setup_logging(None, _opt(args, "verbose", False))
     engine = args.engine or _ask_engine(root)
-    info, res = init_project(root, engine)
+    no_embed = bool(_opt(args, "no_embed", False))
+    if not no_embed and root.is_dir():
+        _pull_if_missing(load_config(root))
+    info, res = init_project(root, engine, no_embed)
     setup_logging(root, _opt(args, "verbose", False))
     get_logger().info("init %s engine=%s version=%s", root, info.engine, info.version)
     report = Report(f"init {root}", "scan+extract+resolve")
@@ -221,6 +248,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         f"engine: {info.engine} {info.version}",
         f"units: {len(res.changed_units)}",
         f"stats: {json.dumps(res.stats)}",
+        f"embedding: {res.semantic} ({res.embedded} units embedded)",
         f"seconds: {res.seconds:.2f}",
     ]
     store = open_store(root)
@@ -231,6 +259,18 @@ def cmd_init(args: argparse.Namespace) -> int:
     report.next.append("eic status / eic scene-map / eic wiring <Class>")
     _emit(report.render(_opt(args, "json", False)))
     return 0
+
+
+def _pull_if_missing(cfg: dict[str, Any]) -> None:
+    """``eic init``: fetch llama-server and the model when the llamacpp backend lacks them."""
+    e = cfg.get("embedding", {})
+    if not e.get("enabled") or e.get("backend", "llamacpp") != "llamacpp" or llama.is_installed():
+        return
+    print("eic: downloading the embedding runtime and model (once)...", file=sys.stderr)
+    try:
+        llama.pull(str(e.get("variant", "auto")), lambda m: print(m, file=sys.stderr, flush=True))
+    except llama.LlamaError as err:
+        raise embed_error(str(err)) from err
 
 
 def _ask_engine(root: Path) -> str | None:
@@ -265,12 +305,15 @@ def _index_info(store: Store, status: str) -> dict[str, Any]:
 
 
 def cmd_update(args: argparse.Namespace, root: Path, store: Store) -> int:
-    res = run_update(store, make_adapter(store, root), full=args.full)
+    res = run_update(
+        store, make_adapter(store, root), full=args.full, no_embed=_opt(args, "no_embed", False)
+    )
     report = Report("update --full" if args.full else "update", "scan+extract+resolve")
     report.summary = [
         f"changed_units: {len(res.changed_units)}",
         f"removed_units: {len(res.removed_units)}",
         f"stats: {json.dumps(res.stats)}",
+        f"embedding: {res.semantic} ({res.embedded} units embedded)",
         f"seconds: {res.seconds:.2f}",
     ]
     report.findings = [Finding("changed", u, u) for u in res.changed_units[:50]]
@@ -295,8 +338,13 @@ def cmd_status(args: argparse.Namespace, root: Path, store: Store) -> int:
         f"nodes: {json.dumps(c['nodes'], sort_keys=True)}",
         f"edges: {json.dumps(c['edges'], sort_keys=True)}",
         f"props: {c['props']}",
-        "embedding: " + ("enabled" if cfg["embedding"].get("enabled") else "disabled"),
+        _embedding_line(store, cfg),
     ]
+    if not cfg["embedding"].get("enabled"):
+        report.next.append(
+            "embeddings are disabled in .eic/config.json (semantic search is off); set "
+            '"embedding": {"enabled": true} to use them'
+        )
     if not cs.is_empty():
         report.next.append(
             f"{len(cs.added)} added, {len(cs.modified)} modified, {len(cs.removed)} removed "
@@ -316,7 +364,8 @@ def _query(
     route: str,
 ) -> int:
     t0 = time.perf_counter()
-    index = ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
+    # structure commands do not use vectors: refresh the graph only (query/update embed)
+    index = ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False), True)
     report = Report(task, route)
     findings, opened = body(report)
     report.findings = truncate(findings, _limit(args, root), report)
@@ -451,6 +500,32 @@ def cmd_impact(args: argparse.Namespace, root: Path, store: Store) -> int:
     return _query(args, root, store, body, task, "graph:reverse")
 
 
+def _embedding_line(store: Store, cfg: dict[str, Any]) -> str:
+    """``embedding:`` line of ``eic status`` (never starts the server)."""
+    e = cfg["embedding"]
+    if not e.get("enabled"):
+        return "embedding: disabled"
+    name = str(e.get("backend", "llamacpp"))
+    try:
+        backend = embed.make_backend(cfg)  # builds the client only; no server is started
+    except embed.EmbedUnavailable as err:
+        return f"embedding: enabled, but {err}"
+    model = backend.model_id if backend is not None else ""
+    total = store.conn.execute("SELECT COUNT(*) FROM search_units").fetchone()[0]
+    missing = embed.pending(store.conn, model)
+    line = f"embedding: enabled ({name}), vectors {total - missing}/{total}"
+    if name == "llamacpp":
+        st = llama.status()
+        srv = st["server"]
+        if not st["installed"] or not st["model"]:
+            line += ", runtime missing (run `eic model pull`)"
+        elif srv:
+            line += f", server {srv['variant']} {srv['url']} (stops in {srv['stops_in_s']}s)"
+        else:
+            line += ", server stopped (starts on demand)"
+    return line
+
+
 def cmd_query(args: argparse.Namespace, root: Path, store: Store) -> int:
     text = " ".join(args.text).strip()
     if not text:
@@ -462,18 +537,16 @@ def cmd_query(args: argparse.Namespace, root: Path, store: Store) -> int:
     no_embed = bool(_opt(args, "no_embed", False))
     index = ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False), no_embed)
     cfg = load_config(root)
-    broken = False
     try:
         backend = embed.make_backend(cfg, no_embed)
     except embed.EmbedUnavailable as e:
-        get_logger().warning("%s", e)
-        backend, broken = None, True
+        raise embed_error(str(e)) from e
     try:
         res = score.run_query(store.conn, root, cfg, text, args.intent, backend)
     except ValueError as e:
         raise EicError(EXIT_ARGS, str(e)) from e
-    if broken and res.semantic == "off":
-        res.semantic = "unavailable"
+    if res.semantic == "unavailable":
+        raise embed_error("the query could not be embedded (see .eic/logs)")
     report, ids = context.build_report(
         store.conn,
         res,
@@ -701,7 +774,7 @@ def cmd_tune(args: argparse.Namespace, root: Path, store: Store) -> int:
 
 def cmd_read(args: argparse.Namespace, root: Path, store: Store) -> int:
     t0 = time.perf_counter()
-    ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False))
+    ensure_fresh(store, make_adapter(store, root), _opt(args, "no_update", False), True)
     rows = q.find_nodes(store.conn, args.target)
     rng: tuple[int, int] | None = None
     if args.lines:
@@ -773,7 +846,7 @@ def cmd_patch(args: argparse.Namespace, root: Path, store: Store) -> int:
     except pspec.PatchSpecError as e:
         raise EicError(EXIT_ARGS, f"invalid patch: {e}") from e
     adapter = make_adapter(store, root)
-    index = ensure_fresh(store, adapter, _opt(args, "no_update", False))
+    index = ensure_fresh(store, adapter, _opt(args, "no_update", False), True)
 
     def update(st: Store, ad: Any) -> None:
         run_update(st, ad, no_embed=True)
@@ -843,6 +916,129 @@ def cmd_inbox_serve(args: argparse.Namespace, root: Path, store: Store) -> int:
     return 0
 
 
+def cmd_agents_md(args: argparse.Namespace) -> int:
+    folder = Path(_opt(args, "root") or args.path).resolve()
+    if not folder.is_dir():
+        raise EicError(EXIT_NOT_FOUND, f"not a folder: {folder}")
+    report = Report(f"agents-md {folder}", "AGENTS.md")
+    if args.remove:
+        n = manage.agents_md_remove(folder)
+        report.summary = [f"removed {n} EIC line(s) from {manage.AGENTS_FILE}"]
+    else:
+        report.summary = [f"{manage.AGENTS_FILE}: {manage.agents_md_add(folder)}"]
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def _plan_report(task: str, plan: manage.Plan, done: bool) -> Report:
+    report = Report(task, "plan" if not done else "done")
+    verb = "removed" if done else "would remove"
+    report.summary = [f"{verb}: {p}" for p in plan.remove] or [f"{verb}: (nothing)"]
+    report.summary += plan.notes
+    if not done:
+        report.next.append(f"eic {task.split()[0]} --yes")
+    return report
+
+
+def cmd_remap(args: argparse.Namespace) -> int:
+    root = manage.eic_root(_opt(args, "root"))
+    if not args.yes:
+        report = _plan_report(f"remap {root}", manage.remap_plan(root), False)
+        _emit(report.render(_opt(args, "json", False)))
+        return 0
+    no_embed = bool(_opt(args, "no_embed", False))
+    if not no_embed:
+        _pull_if_missing(load_config(root))
+    plan, engine = manage.remap(root, no_embed)
+    report = _plan_report(f"remap {root}", plan, True)
+    report.summary.append(f"rebuilt: engine {engine}")
+    setup_logging(root, _opt(args, "verbose", False))
+    get_logger().info("remap %s engine=%s", root, engine)
+    store = open_store(root)
+    try:
+        report.index = _index_info(store, "fresh")
+    finally:
+        store.close()
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def cmd_reset(args: argparse.Namespace) -> int:
+    root = manage.eic_root(_opt(args, "root"))
+    if not args.yes:
+        report = _plan_report(f"reset {root}", manage.reset_plan(root), False)
+    else:
+        report = _plan_report(f"reset {root}", manage.reset(root), True)
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def cmd_self_update(args: argparse.Namespace) -> int:
+    res = manage.self_update(manage.source_repo(), check_only=args.check)
+    report = Report(f"self-update {res.repo}", f"git {res.upstream}")
+    report.summary = [
+        f"local: {res.local}",
+        f"upstream: {res.remote}",
+        f"result: {res.action}",
+    ]
+    if res.action == "available":
+        report.next.append("eic self-update")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def cmd_model(args: argparse.Namespace) -> int:
+    try:
+        paths = llama.pull(str(args.variant), lambda m: print(m, file=sys.stderr, flush=True))
+    except llama.LlamaError as e:
+        raise embed_error(str(e)) from e
+    report = Report("model pull", "download+sha256")
+    report.summary = [f"build: llama.cpp {llama.LLAMA_BUILD}", *[f"ok: {p}" for p in paths]]
+    report.next.append("eic embed status")
+    _emit(report.render(_opt(args, "json", False)))
+    return 0
+
+
+def cmd_embed(args: argparse.Namespace) -> int:
+    if args.action == "stop":
+        was = llama.stop()
+        _emit("llama-server stopped" if was else "llama-server was not running")
+        return 0
+    st = llama.status()
+    if _opt(args, "json", False):
+        _emit(json.dumps(st, ensure_ascii=False, indent=2))
+        return 0
+    srv = st["server"]
+    lines = [
+        f"llama.cpp {st['build']} ({st['platform']}), home {st['home']}",
+        f"installed: {', '.join(st['installed']) or 'none'} (available: "
+        f"{', '.join(st['available']) or 'none'})",
+        f"model: {st['model'] or 'missing'}",
+        "server: "
+        + (
+            f"{srv['variant']} {srv['url']} pid {srv['pid']} "
+            f"{'healthy' if srv['healthy'] else 'NOT answering'}, idle {srv['idle_s']}s, "
+            f"stops in {srv['stops_in_s']}s"
+            if srv
+            else "stopped (starts on demand)"
+        ),
+    ]
+    if not st["installed"] or not st["model"]:
+        lines.append("NEXT: eic model pull")
+    _emit("\n".join(lines))
+    return 0 if st["installed"] and st["model"] else EXIT_EMBED
+
+
+MANAGE_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "model": cmd_model,
+    "embed": cmd_embed,
+    "agents-md": cmd_agents_md,
+    "remap": cmd_remap,
+    "reset": cmd_reset,
+    "self-update": cmd_self_update,
+}
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace, Path, Store], int]] = {
     "update": cmd_update,
     "status": cmd_status,
@@ -877,6 +1073,9 @@ def run(argv: list[str] | None = None) -> int:
         return EXIT_NOT_IMPL
     if args.command == "init":
         return cmd_init(args)
+    if args.command in MANAGE_COMMANDS:
+        setup_logging(None, _opt(args, "verbose", False))
+        return MANAGE_COMMANDS[args.command](args)
     root = _root(args)
     setup_logging(root, _opt(args, "verbose", False))
     store = open_store(root)

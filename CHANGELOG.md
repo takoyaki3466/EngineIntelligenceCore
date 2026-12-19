@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-20
+### Changed
+- Embeddings are on by default and required. New default backend `llamacpp`: EIC downloads a
+  pinned llama.cpp build (b13516, Vulkan and CPU on Windows) and Qwen3-Embedding-0.6B Q8_0
+  (SHA256-checked) into `runtime/` and `models/`, starts `llama-server` on demand, reuses it
+  across commands and stops it after 30 idle minutes. A failure stops `init` / `update` /
+  `query` / `remap` with `E-EMBED` (exit 7); `--no-embed` skips embeddings for one command.
+  An existing `"enabled": false` is kept (and `eic status` warns). Ollama stays as an option.
+- Specs moved to `docs/` (`docs/spec/design.md`, `P0-P1.md`, `P2-P6.md`; index `docs/README.md`).
+### Added
+- `eic model pull [--variant]`, `eic embed status|stop`; `eic init` and `eic remap` fetch the
+  runtime when it is missing.
+- Structure commands (`scene-map`, `inspect`, `wiring`, `impact`, `read`, `patch`) refresh the
+  graph without embeddings; vectors catch up on the next `query` or `update`.
+### Removed
+- The 5-minute "embedding down" retry pause (failures now stop the command).
+
+## Unreleased (0.1.x)
 ### Added
 - P2: schema v2 (`search_units`, FTS5 trigram `nodes_fts`; an older index is rebuilt
   automatically), semantic unit texts, incremental FTS refresh, opt-in embeddings (Ollama

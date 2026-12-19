@@ -2,7 +2,7 @@
 
 ゲームエンジンプロジェクトを単一の SQLite グラフとしてインデックス化するコマンドラインツールです。AI コーディングエージェントがシーンファイル全体を読み込むことなく、構造、結線（wiring）、変更の影響範囲を問い合わせられるようにします。すべての回答には、`confirmed`、`likely`、`guess`、`dynamic_suspect`、`unindexed`、`unresolved` のいずれかの確信度（confidence）が付与されます。
 
-対応エンジン: **Unity**（C#、シーン、プレハブ、GUID）、**Roblox**（Rojo プロジェクト、Luau、`.rbxlx`）、**Unreal**（UE マクロを含む C++、`.uproject`、エディタエクスポート経由のバイナリアセット）。全体計画（P0〜P6）は [engine_intelligence_core.md](engine_intelligence_core.md) を、本リリースの対象範囲は [SPEC.md](SPEC.md) を参照してください。
+対応エンジン: **Unity**（C#、シーン、プレハブ、GUID）、**Roblox**（Rojo プロジェクト、Luau、`.rbxlx`）、**Unreal**（UE マクロを含む C++、`.uproject`、エディタエクスポート経由のバイナリアセット）。設計と仕様書は [docs/](docs/README.md) にあります（全体計画は [docs/spec/design.md](docs/spec/design.md)、進行中の仕様は [docs/SPEC.md](docs/SPEC.md)）。
 
 ## インストール
 
@@ -10,10 +10,12 @@ Python 3.12 以降が必要です。
 
 ```powershell
 pip install -e ".[dev,learn]"
+eic model pull          # llama-server（Vulkan 版・CPU 版）と埋め込みモデル、約 700MB
+eic embed status
 eic --help
 ```
 
-`python -m eic` でも同様に動作します。
+`python -m eic` でも同様に動作します。`eic model pull` は固定版の llama.cpp（b13516）をこのフォルダの `runtime/` に、`Qwen3-Embedding-0.6B-Q8_0.gguf` を `models/` に取得し（場所は `EIC_HOME` で変更可）、SHA256 を検証します。無いときは `eic init` が自動で取得します。埋め込みなしで動かすときは各コマンドに `--no-embed` を付けます。
 
 ## クイックスタート（Unity）
 
@@ -85,13 +87,15 @@ eic impact --git                 # コミット前に影響範囲を確認
 | `eic agents-md [path] [--remove]` | フォルダの AGENTS.md に EIC の1行（目印 `<!-- eic -->`）を足します（`--remove` で外す。無ければ作成） |
 | `eic remap [--yes]` | 索引・ログ・キャッシュ・`inbox/done/`・`backups/`・学習した重みを表示し、`--yes` で消して保存済みのエンジンで再構築します（エンジン・`exclude`・埋め込み設定・`bench.jsonl`・未適用の inbox は残す） |
 | `eic reset [--yes]` | `.eic/` と AGENTS.md の EIC 行を表示し、`--yes` で消します |
+| `eic model pull [--variant all\|vulkan\|cpu]` | llama-server と埋め込みモデルを取得して SHA256 を検証します（2 回目以降は検証のみ） |
+| `eic embed status` / `eic embed stop` | 導入済みのビルド・モデル・起動中のサーバー（URL、アイドル時間）を表示 / すぐに停止します |
 | `eic self-update [--check]` | この git clone の `pyproject.toml` の版を上流と比べ、新しければ `git pull --ff-only` と `pip install -e` を行います（未コミットの変更があれば拒否） |
 
 `<target>` には、URI、プロジェクト相対パス、修飾名（`PlayerController.ApplyDamage`）、階層パス（`Canvas/HUD/HealthBar`）、または単なる名前を指定できます。
 
 共通オプション: `--root`、`--json`、`--limit N`（デフォルト 20）、`--no-update`、`--no-embed`、`--session ID`、`-v`。
 
-終了コード: 0 正常終了、1 内部エラー、2 引数不正、3 インデックス未作成、4 ターゲット未検出、5 未実装、6 却下（チューニングされた重みセットがリグレッションゲートを通過できなかった場合、または P6 パッチの拒否）。
+終了コード: 0 正常終了、1 内部エラー、2 引数不正、3 インデックス未作成、4 ターゲット未検出、5 未実装、6 却下（チューニングされた重みセットがリグレッションゲートを通過できなかった場合、または P6 パッチの拒否）、7 `E-EMBED`（埋め込みが有効なのにモデルの取得・起動・応答に失敗。メッセージに `eic model pull`・`eic embed status`・`--no-embed` を示します）。
 
 ## 出力形式
 
@@ -141,8 +145,8 @@ flowchart LR
 ## 検索（`eic query`）
 
 - **ルーティング**: `--intent locate|inspect|debug|impact|search|prepare` で明示指定するか、クエリ文から自動推定します（URI → `inspect`、単一の識別子 → `locate`、例外名やスタックトレース → `debug`、"impact / 影響" → `impact`、"追加したい" → `prepare`、その他 → `search`）。
-- **シグナル**: E 完全一致（URI、パス、修飾名、名前）、L ノードごとのユニットテキストに対する FTS5 トライグラム検索（シグネチャ、リレーション、変更されたプロパティ、上限付きの本体抜粋。1〜2 文字の語には LIKE を使用）、D 埋め込み（オプトイン）、G 上位シードのグラフ近傍、H git の変更 / 記録されたエラー / 過去の useful ラベル。インテントごとの重みは `config.json`（`weights.<intent>`）に保存されます。
-- **埋め込み（Embeddings）**: デフォルトでは無効です。有効にするには `.eic/config.json` に `"embedding": {"enabled": true, "backend": "ollama", "model": "qwen3-embedding:0.6b"}` を設定します（`ollama pull qwen3-embedding:0.6b` が必要です）。ベクトルは `update` 時にテキストが変更されたユニットに対してのみ生成され、クエリベクトルは `.eic/cache/qvec.sqlite` にキャッシュされます。また、識別子の完全一致で解決できるクエリではモデルを呼び出しません。`ROUTE` の末尾には `semantic:on`、`off`、`skipped`、`unavailable`（Ollama に接続できない状態。その他の検索処理はそのまま実行されます）のいずれかが付与されます。
+- **シグナル**: E 完全一致（URI、パス、修飾名、名前）、L ノードごとのユニットテキストに対する FTS5 トライグラム検索（シグネチャ、リレーション、変更されたプロパティ、上限付きの本体抜粋。1〜2 文字の語には LIKE を使用）、D 埋め込み、G 上位シードのグラフ近傍、H git の変更 / 記録されたエラー / 過去の useful ラベル。インテントごとの重みは `config.json`（`weights.<intent>`）に保存されます。
+- **埋め込み（Embeddings）**: 既定で有効、かつ必須です。EIC が llama.cpp の `llama-server`（まず Vulkan 版、失敗したら CPU 版）と Qwen3-Embedding-0.6B を localhost の空きポートで自前に起動します。`init`・`update`・`query` が必要とした時点で起動し、コマンドをまたいで再利用し（`runtime/server.json`）、30 分使われなければ止めます（`idle_minutes`）。取得・起動・応答に失敗すると `init`・`update`・`query`・`remap` は `E-EMBED`（終了コード 7）で止まります。`--no-embed` でそのコマンドだけ埋め込みなしで動き、`.eic/config.json` の `"embedding": {"enabled": false}` でプロジェクトごとに無効にできます（`eic status` が警告します）。Ollama も選べます：`"embedding": {"backend": "ollama", "model": "qwen3-embedding:0.6b"}`。ベクトルは `update` 時にテキストが変わったユニットだけ作り、クエリベクトルは `.eic/cache/qvec.sqlite` にキャッシュします。識別子の完全一致で解決できるクエリではモデルを呼びません。`ROUTE` の末尾は `semantic:on`、`off`（`--no-embed` または無効）、`skipped` のいずれかです。
 - **レベル**: L0 は概要（エンジン、サブシステム、シーン、鮮度）、L1 は確信度と根拠付きのノード一覧（デフォルト）、L2 はさらにシグネチャ、オーバーライドされたプロパティ、結線、関連エラーを追加します。いずれのレベルでもソースコードの行自体は出力されません。L3 には `eic read` を使用してください。
 
 ## フィードバック、ベンチマーク、チューニング
@@ -164,7 +168,7 @@ Roblox: `eic inbox-serve` を実行すると、Studio プラグイン `plugins/r
 
 ### Inbox
 
-エディタプラグインは `.eic/inbox/*.jsonl` に GraphDelta の行を書き出します（1 行につき 1 ユニット。詳細は `SPEC_P2-P6.md` を参照）。これらは次回の更新またはクエリ時にプロジェクトファイルの処理後に適用され（ファイル側ですでに定義されているノードはファイル側が維持されます）、その後 `inbox/done/` へ移動され、完全再構築時に再適用されます。`"deleted": true` を含むレコードはそのユニットを削除します。
+エディタプラグインは `.eic/inbox/*.jsonl` に GraphDelta の行を書き出します（1 行につき 1 ユニット。詳細は [docs/spec/P2-P6.md](docs/spec/P2-P6.md) を参照）。これらは次回の更新またはクエリ時にプロジェクトファイルの処理後に適用され（ファイル側ですでに定義されているノードはファイル側が維持されます）、その後 `inbox/done/` へ移動され、完全再構築時に再適用されます。`"deleted": true` を含むレコードはそのユニットを削除します。
 
 ## パッチ適用（`eic patch`）
 
@@ -193,7 +197,7 @@ mypy
 pytest -q
 ```
 
-テストデータは `tests/fixtures/unity_min/`（小規模な Unity 風プロジェクト）にあります。
+テストデータは `tests/fixtures/unity_min/`（小規模な Unity 風プロジェクト）にあります。テストは fake の埋め込みバックエンドを使います。`tests/test_llama.py` は、`eic model pull` 済みなら実際の llama-server も動かします（無ければ skip）。
 
 ## ライセンス
 

@@ -1,0 +1,151 @@
+{
+ "model": "claude-sonnet (Agent tool, subagent_type explorer)",
+ "date": "2026-12-20",
+ "note": "total_tokens = subagent usage reported by the Agent tool (includes the subagent's fixed system prompt and tool definitions, ~15k)",
+ "runs": [
+  {
+   "id": "t07",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 16810,
+   "tool_uses": 2,
+   "duration_ms": 13647,
+   "answer": "AnomalyWalker.Caught"
+  },
+  {
+   "id": "t07",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 16975,
+   "tool_uses": 2,
+   "duration_ms": 18487,
+   "answer": "AnomalyWalker.Caught"
+  },
+  {
+   "id": "t10",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 17641,
+   "tool_uses": 2,
+   "duration_ms": 12896,
+   "answer": "BeatAudio.Synth"
+  },
+  {
+   "id": "t10",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 16372,
+   "tool_uses": 1,
+   "duration_ms": 13615,
+   "answer": "BeatAudio.Synth"
+  },
+  {
+   "id": "t16",
+   "condition": "no_eic",
+   "correct": false,
+   "total_tokens": 19587,
+   "tool_uses": 2,
+   "duration_ms": 15382,
+   "answer": "FragmentJudge.Judge (expected TransferJudge.Judge)"
+  },
+  {
+   "id": "t16",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 17430,
+   "tool_uses": 2,
+   "duration_ms": 17106,
+   "answer": "TransferJudge.Judge"
+  },
+  {
+   "id": "t17",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 25046,
+   "tool_uses": 3,
+   "duration_ms": 16483,
+   "answer": "PlayerController.Respawn"
+  },
+  {
+   "id": "t17",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 18310,
+   "tool_uses": 3,
+   "duration_ms": 23079,
+   "answer": "PlayerController.Respawn"
+  },
+  {
+   "id": "t22",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 18244,
+   "tool_uses": 2,
+   "duration_ms": 13591,
+   "answer": "DialogueQueue.PriorityFor"
+  },
+  {
+   "id": "t22",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 16688,
+   "tool_uses": 1,
+   "duration_ms": 13914,
+   "answer": "DialogueQueue.PriorityFor"
+  },
+  {
+   "id": "t23",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 21802,
+   "tool_uses": 4,
+   "duration_ms": 19749,
+   "answer": "FluxManager.OnBeat"
+  },
+  {
+   "id": "t23",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 19215,
+   "tool_uses": 3,
+   "duration_ms": 17916,
+   "answer": "FluxManager.OnBeat"
+  },
+  {
+   "id": "t26",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 17820,
+   "tool_uses": 7,
+   "duration_ms": 19661,
+   "answer": "Player :: Grabber"
+  },
+  {
+   "id": "t26",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 18341,
+   "tool_uses": 2,
+   "duration_ms": 16496,
+   "answer": "Player :: Grabber"
+  },
+  {
+   "id": "t29",
+   "condition": "no_eic",
+   "correct": true,
+   "total_tokens": 16710,
+   "tool_uses": 3,
+   "duration_ms": 16086,
+   "answer": "FluxRule.Advance"
+  },
+  {
+   "id": "t29",
+   "condition": "eic",
+   "correct": true,
+   "total_tokens": 17160,
+   "tool_uses": 2,
+   "duration_ms": 13891,
+   "answer": "FluxRule.Advance"
+  }
+ ]
+}

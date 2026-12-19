@@ -11,3 +11,12 @@ dist/
 .study_cache/
 /tests/
 /.idea/
+/runtime/
+/models/
+
+# development-only files (not needed to run EIC)
+/AGENTS.md
+/CLAUDE.md
+/PROGRESS.md
+/tools/
+/.github/

@@ -12,12 +12,16 @@ EIC_DIR = ".eic"
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "exclude": ["Library/**", "Temp/**", "Logs/**", "obj/**", ".eic/**"],
+    # backend "llamacpp" (default): EIC's own llama-server (variant auto|vulkan|cpu), stopped
+    # after idle_minutes unused. "ollama" (optional) uses model and url.
     "embedding": {
-        "enabled": False,
-        "backend": "ollama",
+        "enabled": True,
+        "backend": "llamacpp",
+        "variant": "auto",
+        "idle_minutes": 30,
+        "timeout": 120,
         "model": "qwen3-embedding:0.6b",
         "url": "http://localhost:11434",
-        "timeout": 30,
     },
     # Per-intent weights of S = we*E + wl*L + ws*D + wg*G + wh*H (requirements 5.1).
     "weights": {

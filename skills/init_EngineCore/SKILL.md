@@ -19,8 +19,11 @@ default: the current working folder).
    - Unreal: `*.uproject`
    If none or more than one matches, ask the user which engine (`unity`, `roblox`, `unreal`).
    If the folder already has `.eic/`, say so; `eic init` keeps its config and rebuilds the index.
-3. Build the index: `eic init "<folder>" --engine <engine>`. Report the engine, units and seconds
-   from its output.
+3. Build the index: `eic init "<folder>" --engine <engine>`. Report the engine, units, the
+   `embedding:` line and seconds from its output. It needs the embedding model: if `eic embed
+   status` says it is missing, `eic init` downloads it first (about 700 MB; tell the user). If it
+   stops with `E-EMBED`, show the message and ask whether to retry after `eic model pull` or to
+   run `eic init ... --no-embed` (no semantic search).
 4. Register it: `eic agents-md "<folder>"`. This adds one line (ending in `<!-- eic -->`) to the
    `## Directory Map` of `<folder>/AGENTS.md`, or creates AGENTS.md when there is none. Nothing
    else in the project is changed.

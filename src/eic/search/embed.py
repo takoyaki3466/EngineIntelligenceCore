@@ -1,7 +1,8 @@
-"""Embeddings (opt-in): backends, vector storage in chunks_vec, query cache, the D signal.
+"""Embeddings (on by default): backends, vector storage in chunks_vec, query cache, the D signal.
 
-Backends: ``ollama`` (HTTP via urllib, no extra dependency) and ``fake`` (deterministic
-character n-gram hashing, for tests). Similarity uses numpy when it is installed.
+Backends: ``llamacpp`` (default; EIC's own llama-server, see ``eic.search.llama``),
+``ollama`` (optional) and ``fake`` (deterministic character n-gram hashing, for tests).
+HTTP uses urllib (no extra dependency). Similarity uses numpy when it is installed.
 """
 
 from __future__ import annotations
@@ -70,6 +71,63 @@ class OllamaBackend:
 
 
 @dataclass
+class LlamaCppBackend:
+    """EIC's bundled llama-server (``/v1/embeddings``), started on first use."""
+
+    variant: str = "auto"
+    idle_minutes: float = 30.0
+    timeout: float = 120.0
+    max_chars: int = 12000
+    model_id: str = ""
+    url: str = ""
+
+    def __post_init__(self) -> None:
+        from eic.search import llama
+
+        self.model_id = llama.MODEL_ID
+
+    def _server(self) -> str:
+        from eic.search import llama
+
+        try:
+            return llama.ensure_server(self.variant, self.idle_minutes)
+        except (llama.LlamaError, OSError) as e:
+            raise EmbedUnavailable(f"llama-server: {e}") from e
+
+    def _post(self, texts: list[str]) -> list[list[float]]:
+        body = json.dumps({"input": texts, "model": "eic"}).encode("utf-8")
+        req = urllib.request.Request(
+            self.url + "/v1/embeddings", data=body, headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
+            data = json.loads(resp.read().decode("utf-8"))
+        rows = sorted(data.get("data", []), key=lambda r: int(r.get("index", 0)))
+        if len(rows) != len(texts):
+            raise ValueError(f"{len(rows)} embeddings for {len(texts)} texts")
+        return [[float(x) for x in r["embedding"]] for r in rows]
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        from eic.search import llama
+
+        texts = [t[: self.max_chars] or " " for t in texts]
+        for attempt in (0, 1):  # the server may have been stopped since the last call
+            if not self.url or attempt:
+                self.url = self._server()
+            try:
+                out = self._post(texts)
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")[:300]
+                raise EmbedUnavailable(f"llama-server {self.url}: HTTP {e.code} {detail}") from e
+            except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+                if attempt:
+                    raise EmbedUnavailable(f"llama-server {self.url}: {e}") from e
+                continue
+            llama.touch()
+            return out
+        raise EmbedUnavailable("llama-server: no answer")  # pragma: no cover
+
+
+@dataclass
 class FakeBackend:
     """Deterministic vectors from hashed character 3-grams (tests only)."""
 
@@ -97,9 +155,15 @@ def make_backend(cfg: dict[str, Any], no_embed: bool = False) -> Backend | None:
     e = cfg.get("embedding", {})
     if no_embed or not e.get("enabled"):
         return None
-    name = e.get("backend", "ollama")
+    name = e.get("backend", "llamacpp")
     if name == "fake":
         return FakeBackend()
+    if name == "llamacpp":
+        return LlamaCppBackend(
+            str(e.get("variant", "auto")),
+            float(e.get("idle_minutes", 30)),
+            float(e.get("timeout", 120)),
+        )
     if name == "ollama":
         return OllamaBackend(
             str(e.get("model", "qwen3-embedding:0.6b")),
@@ -114,7 +178,10 @@ def query_prefix(cfg: dict[str, Any]) -> str:
     e = cfg.get("embedding", {})
     if "query_prefix" in e:
         return str(e["query_prefix"])
-    return QWEN_QUERY_PREFIX if str(e.get("model", "")).startswith("qwen3-embedding") else ""
+    qwen = e.get("backend", "llamacpp") == "llamacpp" or str(e.get("model", "")).startswith(
+        "qwen3-embedding"
+    )
+    return QWEN_QUERY_PREFIX if qwen else ""
 
 
 def pack(vec: list[float]) -> bytes:
@@ -136,6 +203,7 @@ class VectorRefresh:
     embedded: int = 0
     reused: int = 0
     status: str = "off"
+    error: str = ""
 
 
 def refresh_vectors(
@@ -178,8 +246,8 @@ def refresh_vectors(
         try:
             vecs = backend.embed([t for _, _, t in part])
         except EmbedUnavailable as e:
-            log.warning("embedding skipped: %s", e)
-            res.status = "unavailable"
+            log.warning("embedding failed: %s", e)
+            res.status, res.error = "unavailable", str(e)
             break
         for (nid, h, text), v in zip(part, vecs, strict=True):
             blob = pack(v)

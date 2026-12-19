@@ -180,5 +180,5 @@ def _next(
         report.next.append(f"eic read {top['uri']} (L3 source)")
     elif res.semantic in ("off", "unavailable", "skipped"):
         report.next.append(
-            "no match; try other words, --intent search, or enable embeddings in .eic/config.json"
+            "no match; try other words or --intent search (check `eic status` for embeddings)"
         )

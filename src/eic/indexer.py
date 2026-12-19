@@ -27,9 +27,19 @@ class EicError(Exception):
         self.code = code
 
 
-DOWN_RETRY_S = 300
 EXIT_OK, EXIT_INTERNAL, EXIT_ARGS, EXIT_NO_INDEX, EXIT_NOT_FOUND, EXIT_NOT_IMPL = range(6)
 EXIT_REJECTED = 6  # patch refused / rolled back, or tuned weights failed the regression gate
+EXIT_EMBED = 7  # E-EMBED: embeddings are enabled but the backend failed
+
+
+def embed_error(detail: str) -> EicError:
+    """E-EMBED with what to do next."""
+    return EicError(
+        EXIT_EMBED,
+        f"E-EMBED: {detail}\n"
+        "  fix: run `eic model pull` and `eic embed status` (backend llamacpp), or check "
+        "`embedding` in .eic/config.json; pass --no-embed to run without semantic search",
+    )
 
 
 @dataclass
@@ -107,7 +117,9 @@ def choose_engine(root: Path, engine: str | None) -> tuple[type[EngineAdapter], 
     return cls, info
 
 
-def init_project(root: Path, engine: str | None = None) -> tuple[EngineInfo, UpdateResult]:
+def init_project(
+    root: Path, engine: str | None = None, no_embed: bool = False
+) -> tuple[EngineInfo, UpdateResult]:
     """Create ``.eic/`` for the chosen (or detected) engine and build the first index."""
     root = root.resolve()
     if not root.is_dir():
@@ -124,7 +136,7 @@ def init_project(root: Path, engine: str | None = None) -> tuple[EngineInfo, Upd
             store.set_meta("engine", info.engine)
             store.set_meta("engine_version", info.version)
             store.set_meta("created_at", now_iso())
-        result = run_update(store, cls(root), full=True)
+        result = run_update(store, cls(root), full=True, no_embed=no_embed)
     finally:
         store.close()
     return info, result
@@ -172,7 +184,7 @@ def run_update(
             if key != "units":
                 res.stats[key] += value
     res.stats["inbox_units"] = len(ib.units)
-    res.semantic = refresh_search(store, adapter.root, [], no_embed, res, after_update=True)
+    res.semantic = refresh_search(store, adapter.root, [], no_embed, res)
     res.seconds = time.perf_counter() - t0
     log.info(
         "update full=%s changed=%d removed=%d stats=%s fts=%d embedded=%d semantic=%s %.2fs",
@@ -194,10 +206,9 @@ def refresh_search(
     units: list[str] | None,
     no_embed: bool,
     res: UpdateResult,
-    after_update: bool = False,
 ) -> str:
     """FTS rows for ``units`` (all when None, or when rows are missing), then vectors for any
-    unit lacking one. After a failed embedding call, query-time retries wait DOWN_RETRY_S."""
+    unit lacking one. Vectors made before a failure are kept; the failure raises E-EMBED."""
     n_nodes = store.conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
     n_units = store.conn.execute("SELECT COUNT(*) FROM search_units").fetchone()[0]
     if units == [] and n_nodes != n_units:
@@ -208,22 +219,17 @@ def refresh_search(
     try:
         backend = embed.make_backend(load_config(root), no_embed)
     except embed.EmbedUnavailable as e:
-        get_logger().warning("%s", e)
-        return "unavailable"
+        raise embed_error(str(e)) from e
     if backend is None:
         return "off"
     if embed.pending(store.conn, backend.model_id) == 0:
         return "on"
-    down = store.get_meta("embed_down_at")
-    if not after_update and down and time.time() - float(down) < DOWN_RETRY_S:
-        return "unavailable"
     with store.conn:
         vr = embed.refresh_vectors(store.conn, backend)
-        if vr.status == "unavailable":
-            store.set_meta("embed_down_at", str(time.time()))
-        else:
-            store.conn.execute("DELETE FROM meta WHERE key='embed_down_at'")
+        store.conn.execute("DELETE FROM meta WHERE key='embed_down_at'")  # pre-0.2 retry state
     res.embedded = vr.embedded
+    if vr.status == "unavailable":
+        raise embed_error(f"{vr.error} ({vr.embedded} units embedded before the failure)")
     return vr.status
 
 

@@ -15,9 +15,10 @@ the user can use it right away. Follow the steps in order and report at the end.
 
 ## Rules
 
-- Do not edit, move or delete anything inside `EIC_DIR`. Do not commit or push.
-- Ask the user before installing Python packages and before overwriting a file that already
-  exists and differs (a skill or an AGENTS.md line).
+- Do not edit, move or delete anything inside `EIC_DIR`, except that `eic model pull` fills
+  `EIC_DIR/runtime/` and `EIC_DIR/models/` (both git-ignored). Do not commit or push.
+- Ask the user before installing Python packages, before the model download (step 4) and
+  before overwriting a file that already exists and differs (a skill or an AGENTS.md line).
 - Do not run `eic init` here: `/init_EngineCore` does that later, inside a game project.
 - If a step fails twice for an unclear reason, stop and report the error message.
 
@@ -38,11 +39,29 @@ the user can use it right away. Follow the steps in order and report at the end.
    the folder in place.
 
 3. **Verify.** `eic --version` must print `eic <version>`, and `eic --help` must list
-   `agents-md`, `remap`, `reset` and `self-update`. If `eic` is not found, `python -m eic
-   --version` works the same way; tell the user to put Python's `Scripts` (Windows) or `bin`
-   folder on PATH, and use `python -m eic` meanwhile.
+   `agents-md`, `remap`, `reset`, `self-update`, `model` and `embed`. If `eic` is not found,
+   `python -m eic --version` works the same way; tell the user to put Python's `Scripts`
+   (Windows) or `bin` folder on PATH, and use `python -m eic` meanwhile.
 
-4. **Register the skills** in your user-level skill folder. Copy each
+4. **Fetch the embedding model** (after the user agrees; about 700 MB on Windows x64: a pinned
+   llama.cpp `llama-server` build in its Vulkan and CPU variants from GitHub
+   `ggml-org/llama.cpp`, and `Qwen3-Embedding-0.6B-Q8_0.gguf` from Hugging Face `Qwen`; on
+   Linux and macOS only the CPU build). EIC needs it: semantic search is on by default and
+   commands stop with `E-EMBED` without it. Run it in the background if your tool times out
+   long commands:
+   ```
+   eic model pull
+   ```
+   It checks every file's SHA256; a second run only verifies. Then check it works:
+   ```
+   eic embed status
+   ```
+   It must show `installed: vulkan, cpu` (or `cpu`) and a `model:` path, and exit 0. The
+   server starts by itself when a command needs it and stops after 30 idle minutes; `eic embed
+   stop` stops it at once. If the download fails twice, report the error; the user can still
+   use EIC with `--no-embed` on each command.
+
+5. **Register the skills** in your user-level skill folder. Copy each
    `EIC_DIR/skills/<name>/` folder as it is (keep the name and `SKILL.md`):
 
    | Agent | Destination |
@@ -58,7 +77,7 @@ the user can use it right away. Follow the steps in order and report at the end.
    leave it; when it differs, ask before overwriting. The skills call only the `eic` command,
    so they do not depend on where `EIC_DIR` is.
 
-5. **Record EIC in `WORK_DIR/AGENTS.md`.** Add this line (replace `<path>` with `EIC_DIR`,
+6. **Record EIC in `WORK_DIR/AGENTS.md`.** Add this line (replace `<path>` with `EIC_DIR`,
    relative to `WORK_DIR` when it is inside it, otherwise absolute):
    ```
    - `<path>/` : Engine Intelligence Core (EIC), CLI `eic` that indexes Unity/Roblox/Unreal projects for agents. Skills: /init_EngineCore (add to a game project), /update_Engine, /remap_EngineCore, /reset_EngineCore. Usage: <path>/README.md <!-- eic-tool -->
@@ -69,8 +88,8 @@ the user can use it right away. Follow the steps in order and report at the end.
    - If your agent reads another instruction file in `WORK_DIR` (for example `CLAUDE.md` or
      `GEMINI.md`) and that file does not include AGENTS.md, add the same line there too.
 
-6. **Report** to the user in at most 6 lines: the installed version, where each skill was
-   registered, the AGENTS.md path, anything skipped, and that a new session (or a restart of
+7. **Report** to the user in at most 6 lines: the installed version, the `eic embed status`
+   result, where each skill was registered, the AGENTS.md path, anything skipped, and that a new session (or a restart of
    the agent) may be needed before the skills appear. End with how to start:
    `cd <game project>` then `/init_EngineCore`.
 

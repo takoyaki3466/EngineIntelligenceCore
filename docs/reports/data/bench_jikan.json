@@ -1,0 +1,1166 @@
+{
+  "project": "時環崩落",
+  "suite": "jikan_tasks.jsonl",
+  "top_k": 5,
+  "note": "tokens are approximate: 4 ASCII chars = 1, 1 non-ASCII char = 1",
+  "tasks": [
+    {
+      "id": "t01",
+      "text": "PlayerController.Move",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Player/PlayerController.cs::PlayerController.Move",
+        "unity://script/Assets/_Project/Scripts/Player/PlayerController.cs::PlayerController"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t02",
+      "text": "SaveSystem.Save",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Save/SaveSystem.cs::SaveSystem.Save",
+        "unity://script/Assets/_Project/Scripts/Save/SaveSystem.cs::SaveSystem"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t03",
+      "text": "DialogueQueue.Enqueue",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/DialogueQueue.cs::DialogueQueue.Enqueue",
+        "unity://script/Assets/_Project/Scripts/Core/DialogueQueue.cs::DialogueQueue"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t04",
+      "text": "ChunkStreamer.EnsureNearAround",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/World/ChunkStreamer.cs::ChunkStreamer.EnsureNearAround",
+        "unity://script/Assets/_Project/Scripts/World/ChunkStreamer.cs::ChunkStreamer"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t05",
+      "text": "Grabber.Throw",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Puzzles/Grabber.cs::Grabber.Throw",
+        "unity://script/Assets/_Project/Scripts/Puzzles/Grabber.cs::Grabber"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t06",
+      "text": "PhaseController.Shift",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Phase/PhaseController.cs::PhaseController.Shift",
+        "unity://script/Assets/_Project/Scripts/Phase/PhaseController.cs::PhaseController"
+      ],
+      "category": "locate",
+      "intent": null
+    },
+    {
+      "id": "t07",
+      "text": "What happens to the player right after the chasing creature catches them?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Anomaly/AnomalyWalker.cs::AnomalyWalker.Caught"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t08",
+      "text": "When the game decides which ending to show, in what order are the rules checked?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/EndingJudge.cs::EndingTable.Evaluate"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t09",
+      "text": "Which check tells whether a cell of a floating object blocks the way in a given era?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Flux/FluxManager.cs::FluxManager.IsSolidAt"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t10",
+      "text": "How are the beat tick sounds produced without shipping any audio files?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Audio/BeatAudio.cs::BeatAudio.Synth"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t11",
+      "text": "How does terrain loading keep the neighbouring era's geometry ready in the background?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/World/ChunkStreamer.cs::ChunkStreamer.Update"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t12",
+      "text": "What blocks the player from moving into the earliest era before it has been unlocked?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/Guidance.cs::PhaseAccess.Check"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t13",
+      "text": "Why does a scripted inner-thought line not fire while a cutscene is still playing?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Narrative/StoryDirector.cs::StoryDirector.Monologue"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t14",
+      "text": "When the player looks at a crumbling site, how is it determined whether they are watching it?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/World/CollapseDirector.cs::CollapseDirector.Sense"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t15",
+      "text": "When frames advance, how does the game clock know it crossed a beat boundary and notify listeners?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/BellClockCore.cs::BellClockCore.Advance"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t16",
+      "text": "Before stepping into another era, how does the game check whether the body would be inside a wall or would fall?",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Phase/TransferJudge.cs::TransferJudge.Judge"
+      ],
+      "category": "search_en",
+      "intent": null
+    },
+    {
+      "id": "t17",
+      "text": "落下したプレイヤーを、どの位置のどの時相に戻している？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Player/PlayerController.cs::PlayerController.Respawn"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t18",
+      "text": "古い版のセーブを読み込んだとき、進行データはどう扱われる？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Save/SaveSystem.cs::SaveSystem.TryLoad"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t19",
+      "text": "字幕や台詞が画面に残る秒数は、どの式で決まっている？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Narrative/Narration.cs::Narration.DurationFor"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t20",
+      "text": "選択肢の条件式（比較を含む）を一項ずつ読んで真偽を返しているのはどこ？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/Choices.cs::Variant.EvalTerm"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t21",
+      "text": "プレイヤーが崩落の地点に近づいたとき、トリガーの判定はどこでしている？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/World/CollapseDirector.cs::CollapseDirector.OnBeat"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t22",
+      "text": "台詞IDの接頭辞から、その台詞の優先度を決めているのはどこ？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/DialogueQueue.cs::DialogueQueue.PriorityFor"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t23",
+      "text": "拍が来るたびに、観測されていない浮遊体の形を切り替えるのはどこ？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Flux/FluxManager.cs::FluxManager.OnBeat"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t24",
+      "text": "プレイヤーが掴んだ物を投げたとき、速度ベクトルはどう作られる？",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Puzzles/Grabber.cs::Grabber.Throw"
+      ],
+      "category": "search_ja",
+      "intent": null
+    },
+    {
+      "id": "t25",
+      "text": "In the Slice scene, which GameObject generates and plays the game's procedural sound effects?",
+      "expected": [
+        "unity://scene/Assets/_Project/Scenes/Slice.unity::SliceGame/Audio",
+        "unity://script/Assets/_Project/Scripts/Audio/SliceAudio.cs::SliceAudio"
+      ],
+      "category": "wiring",
+      "intent": null
+    },
+    {
+      "id": "t26",
+      "text": "In Game.unity, which GameObject carries the component that lets the player pick up and throw props?",
+      "expected": [
+        "unity://scene/Assets/_Project/Scenes/Game.unity::Player",
+        "unity://script/Assets/_Project/Scripts/Puzzles/Grabber.cs::Grabber"
+      ],
+      "category": "wiring",
+      "intent": null
+    },
+    {
+      "id": "t27",
+      "text": "In PrototypeA.unity, which object is responsible for streaming terrain chunks in and out around the player?",
+      "expected": [
+        "unity://scene/Assets/_Project/Scenes/PrototypeA.unity::Systems/Terrain",
+        "unity://script/Assets/_Project/Scripts/World/ChunkStreamer.cs::ChunkStreamer"
+      ],
+      "category": "wiring",
+      "intent": null
+    },
+    {
+      "id": "t28",
+      "text": "FormatException: 軸の名前が不明: <name>（条件式の評価中）",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/Choices.cs::Variant.EvalTerm"
+      ],
+      "category": "debug",
+      "intent": null
+    },
+    {
+      "id": "t29",
+      "text": "ArgumentOutOfRangeException (Parameter 'period') while advancing a flux form",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Core/FluxRule.cs::FluxRule.Advance"
+      ],
+      "category": "debug",
+      "intent": null
+    },
+    {
+      "id": "t30",
+      "text": "[Ending] 映像 END_XXX を再生できません（カットイン側が再生を拒否）",
+      "expected": [
+        "unity://script/Assets/_Project/Scripts/Narrative/EndingDirector.cs::EndingDirector.PlayAndWait"
+      ],
+      "category": "debug",
+      "intent": null
+    }
+  ],
+  "results": [
+    {
+      "config": "A",
+      "status": "ok",
+      "tasks": 30,
+      "success_rate": 0.2,
+      "tokens_total": 4484732,
+      "tokens_avg": 149491.1,
+      "searches_avg": 7.87,
+      "retries": 0,
+      "latency_ms_avg": 1170.63,
+      "index_s": 0.0
+    },
+    {
+      "config": "B",
+      "status": "ok",
+      "tasks": 30,
+      "success_rate": 0.4,
+      "tokens_total": 37892,
+      "tokens_avg": 1263.1,
+      "searches_avg": 1.6,
+      "retries": 18,
+      "latency_ms_avg": 207.8,
+      "index_s": 13.284
+    },
+    {
+      "config": "C",
+      "status": "ok",
+      "tasks": 30,
+      "success_rate": 0.7,
+      "tokens_total": 34119,
+      "tokens_avg": 1137.3,
+      "searches_avg": 1.47,
+      "retries": 14,
+      "latency_ms_avg": 466.83,
+      "index_s": 13.45
+    }
+  ],
+  "by_category": {
+    "A": {
+      "debug": 0.333,
+      "locate": 0.0,
+      "search_en": 0.0,
+      "search_ja": 0.375,
+      "wiring": 0.667
+    },
+    "B": {
+      "debug": 0.667,
+      "locate": 1.0,
+      "search_en": 0.1,
+      "search_ja": 0.125,
+      "wiring": 0.667
+    },
+    "C": {
+      "debug": 1.0,
+      "locate": 1.0,
+      "search_en": 0.4,
+      "search_ja": 0.625,
+      "wiring": 1.0
+    }
+  },
+  "per_task": {
+    "A": [
+      {
+        "id": "t01",
+        "category": "locate",
+        "success": false,
+        "tokens": 0,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 1356.46
+      },
+      {
+        "id": "t02",
+        "category": "locate",
+        "success": false,
+        "tokens": 28684,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 600.55
+      },
+      {
+        "id": "t03",
+        "category": "locate",
+        "success": false,
+        "tokens": 0,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 567.33
+      },
+      {
+        "id": "t04",
+        "category": "locate",
+        "success": false,
+        "tokens": 0,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 633.13
+      },
+      {
+        "id": "t05",
+        "category": "locate",
+        "success": false,
+        "tokens": 0,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 564.72
+      },
+      {
+        "id": "t06",
+        "category": "locate",
+        "success": false,
+        "tokens": 0,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 554.51
+      },
+      {
+        "id": "t07",
+        "category": "search_en",
+        "success": false,
+        "tokens": 192784,
+        "searches": 11,
+        "retries": 0,
+        "latency_ms": 1450.23
+      },
+      {
+        "id": "t08",
+        "category": "search_en",
+        "success": false,
+        "tokens": 208893,
+        "searches": 14,
+        "retries": 0,
+        "latency_ms": 1800.88
+      },
+      {
+        "id": "t09",
+        "category": "search_en",
+        "success": false,
+        "tokens": 149138,
+        "searches": 14,
+        "retries": 0,
+        "latency_ms": 1750.61
+      },
+      {
+        "id": "t10",
+        "category": "search_en",
+        "success": false,
+        "tokens": 109500,
+        "searches": 12,
+        "retries": 0,
+        "latency_ms": 1659.86
+      },
+      {
+        "id": "t11",
+        "category": "search_en",
+        "success": false,
+        "tokens": 215901,
+        "searches": 12,
+        "retries": 0,
+        "latency_ms": 1638.55
+      },
+      {
+        "id": "t12",
+        "category": "search_en",
+        "success": false,
+        "tokens": 215597,
+        "searches": 14,
+        "retries": 0,
+        "latency_ms": 1811.15
+      },
+      {
+        "id": "t13",
+        "category": "search_en",
+        "success": false,
+        "tokens": 177498,
+        "searches": 12,
+        "retries": 0,
+        "latency_ms": 1676.1
+      },
+      {
+        "id": "t14",
+        "category": "search_en",
+        "success": false,
+        "tokens": 211391,
+        "searches": 15,
+        "retries": 0,
+        "latency_ms": 1997.92
+      },
+      {
+        "id": "t15",
+        "category": "search_en",
+        "success": false,
+        "tokens": 187953,
+        "searches": 16,
+        "retries": 0,
+        "latency_ms": 1859.77
+      },
+      {
+        "id": "t16",
+        "category": "search_en",
+        "success": false,
+        "tokens": 209896,
+        "searches": 18,
+        "retries": 0,
+        "latency_ms": 2051.7
+      },
+      {
+        "id": "t17",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 230925,
+        "searches": 4,
+        "retries": 0,
+        "latency_ms": 566.87
+      },
+      {
+        "id": "t18",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 185703,
+        "searches": 3,
+        "retries": 0,
+        "latency_ms": 556.51
+      },
+      {
+        "id": "t19",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 170569,
+        "searches": 4,
+        "retries": 0,
+        "latency_ms": 612.48
+      },
+      {
+        "id": "t20",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 148346,
+        "searches": 5,
+        "retries": 0,
+        "latency_ms": 534.92
+      },
+      {
+        "id": "t21",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 194416,
+        "searches": 5,
+        "retries": 0,
+        "latency_ms": 567.74
+      },
+      {
+        "id": "t22",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 208001,
+        "searches": 4,
+        "retries": 0,
+        "latency_ms": 846.97
+      },
+      {
+        "id": "t23",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 226679,
+        "searches": 2,
+        "retries": 0,
+        "latency_ms": 561.94
+      },
+      {
+        "id": "t24",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 191211,
+        "searches": 3,
+        "retries": 0,
+        "latency_ms": 534.82
+      },
+      {
+        "id": "t25",
+        "category": "wiring",
+        "success": false,
+        "tokens": 217957,
+        "searches": 13,
+        "retries": 0,
+        "latency_ms": 1791.08
+      },
+      {
+        "id": "t26",
+        "category": "wiring",
+        "success": true,
+        "tokens": 216124,
+        "searches": 15,
+        "retries": 0,
+        "latency_ms": 1934.95
+      },
+      {
+        "id": "t27",
+        "category": "wiring",
+        "success": true,
+        "tokens": 213325,
+        "searches": 15,
+        "retries": 0,
+        "latency_ms": 1939.27
+      },
+      {
+        "id": "t28",
+        "category": "debug",
+        "success": false,
+        "tokens": 93645,
+        "searches": 6,
+        "retries": 0,
+        "latency_ms": 841.7
+      },
+      {
+        "id": "t29",
+        "category": "debug",
+        "success": false,
+        "tokens": 104734,
+        "searches": 7,
+        "retries": 0,
+        "latency_ms": 1112.23
+      },
+      {
+        "id": "t30",
+        "category": "debug",
+        "success": true,
+        "tokens": 175862,
+        "searches": 6,
+        "retries": 0,
+        "latency_ms": 743.88
+      }
+    ],
+    "B": [
+      {
+        "id": "t01",
+        "category": "locate",
+        "success": true,
+        "tokens": 555,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 21.52
+      },
+      {
+        "id": "t02",
+        "category": "locate",
+        "success": true,
+        "tokens": 533,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 20.03
+      },
+      {
+        "id": "t03",
+        "category": "locate",
+        "success": true,
+        "tokens": 561,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 21.63
+      },
+      {
+        "id": "t04",
+        "category": "locate",
+        "success": true,
+        "tokens": 605,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 21.92
+      },
+      {
+        "id": "t05",
+        "category": "locate",
+        "success": true,
+        "tokens": 469,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 17.16
+      },
+      {
+        "id": "t06",
+        "category": "locate",
+        "success": true,
+        "tokens": 575,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 20.72
+      },
+      {
+        "id": "t07",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1751,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 264.75
+      },
+      {
+        "id": "t08",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1777,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 333.07
+      },
+      {
+        "id": "t09",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1586,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 338.11
+      },
+      {
+        "id": "t10",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1543,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 279.69
+      },
+      {
+        "id": "t11",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1594,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 312.7
+      },
+      {
+        "id": "t12",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1596,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 337.68
+      },
+      {
+        "id": "t13",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1674,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 330.86
+      },
+      {
+        "id": "t14",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1727,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 349.33
+      },
+      {
+        "id": "t15",
+        "category": "search_en",
+        "success": true,
+        "tokens": 647,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 353.7
+      },
+      {
+        "id": "t16",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1679,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 361.96
+      },
+      {
+        "id": "t17",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1707,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 84.25
+      },
+      {
+        "id": "t18",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 509,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 99.3
+      },
+      {
+        "id": "t19",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1713,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 125.04
+      },
+      {
+        "id": "t20",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1700,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 101.91
+      },
+      {
+        "id": "t21",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1617,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 107.86
+      },
+      {
+        "id": "t22",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 2894,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 61.6
+      },
+      {
+        "id": "t23",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1626,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 162.49
+      },
+      {
+        "id": "t24",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1561,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 113.74
+      },
+      {
+        "id": "t25",
+        "category": "wiring",
+        "success": false,
+        "tokens": 2122,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 378.51
+      },
+      {
+        "id": "t26",
+        "category": "wiring",
+        "success": true,
+        "tokens": 505,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 345.69
+      },
+      {
+        "id": "t27",
+        "category": "wiring",
+        "success": true,
+        "tokens": 529,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 345.5
+      },
+      {
+        "id": "t28",
+        "category": "debug",
+        "success": true,
+        "tokens": 515,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 404.47
+      },
+      {
+        "id": "t29",
+        "category": "debug",
+        "success": true,
+        "tokens": 498,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 396.08
+      },
+      {
+        "id": "t30",
+        "category": "debug",
+        "success": false,
+        "tokens": 1524,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 122.61
+      }
+    ],
+    "C": [
+      {
+        "id": "t01",
+        "category": "locate",
+        "success": true,
+        "tokens": 556,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 14.99
+      },
+      {
+        "id": "t02",
+        "category": "locate",
+        "success": true,
+        "tokens": 534,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 16.32
+      },
+      {
+        "id": "t03",
+        "category": "locate",
+        "success": true,
+        "tokens": 562,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 17.91
+      },
+      {
+        "id": "t04",
+        "category": "locate",
+        "success": true,
+        "tokens": 606,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 17.33
+      },
+      {
+        "id": "t05",
+        "category": "locate",
+        "success": true,
+        "tokens": 470,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 16.39
+      },
+      {
+        "id": "t06",
+        "category": "locate",
+        "success": true,
+        "tokens": 576,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 18.83
+      },
+      {
+        "id": "t07",
+        "category": "search_en",
+        "success": true,
+        "tokens": 520,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 1191.39
+      },
+      {
+        "id": "t08",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1742,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 815.69
+      },
+      {
+        "id": "t09",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1658,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 650.96
+      },
+      {
+        "id": "t10",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1677,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 492.74
+      },
+      {
+        "id": "t11",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1606,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 609.2
+      },
+      {
+        "id": "t12",
+        "category": "search_en",
+        "success": true,
+        "tokens": 626,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 541.21
+      },
+      {
+        "id": "t13",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1858,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 585.1
+      },
+      {
+        "id": "t14",
+        "category": "search_en",
+        "success": true,
+        "tokens": 2106,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 609.93
+      },
+      {
+        "id": "t15",
+        "category": "search_en",
+        "success": true,
+        "tokens": 591,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 570.56
+      },
+      {
+        "id": "t16",
+        "category": "search_en",
+        "success": false,
+        "tokens": 1737,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 856.22
+      },
+      {
+        "id": "t17",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1754,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 341.93
+      },
+      {
+        "id": "t18",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 573,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 511.49
+      },
+      {
+        "id": "t19",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 1733,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 523.8
+      },
+      {
+        "id": "t20",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 534,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 534.32
+      },
+      {
+        "id": "t21",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 1671,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 469.08
+      },
+      {
+        "id": "t22",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1740,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 310.34
+      },
+      {
+        "id": "t23",
+        "category": "search_ja",
+        "success": false,
+        "tokens": 1816,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 360.47
+      },
+      {
+        "id": "t24",
+        "category": "search_ja",
+        "success": true,
+        "tokens": 1568,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 383.09
+      },
+      {
+        "id": "t25",
+        "category": "wiring",
+        "success": true,
+        "tokens": 2656,
+        "searches": 2,
+        "retries": 1,
+        "latency_ms": 727.23
+      },
+      {
+        "id": "t26",
+        "category": "wiring",
+        "success": true,
+        "tokens": 532,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 740.59
+      },
+      {
+        "id": "t27",
+        "category": "wiring",
+        "success": true,
+        "tokens": 553,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 587.06
+      },
+      {
+        "id": "t28",
+        "category": "debug",
+        "success": true,
+        "tokens": 517,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 698.25
+      },
+      {
+        "id": "t29",
+        "category": "debug",
+        "success": true,
+        "tokens": 499,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 440.24
+      },
+      {
+        "id": "t30",
+        "category": "debug",
+        "success": true,
+        "tokens": 548,
+        "searches": 1,
+        "retries": 0,
+        "latency_ms": 352.34
+      }
+    ]
+  }
+}
